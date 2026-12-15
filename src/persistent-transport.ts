@@ -7,7 +7,7 @@ import type {ObjectPlan} from './protected-read.js'
 const HEART=Buffer.from('e0000103e7','hex'), BYE=Buffer.from('e00003425945e7','hex')
 const REG=1, MANAGER=0x0a5f, PATCH=0x0a75
 const word=(n:number)=>{const b=Buffer.alloc(2);b.writeUInt16BE(n);return b}
-const pack=(a:number,b:number,op:number,p=Buffer.alloc(0))=>Buffer.concat([Buffer.from('f00001','hex'),word(a),word(b),word(op),word(p.length),p,Buffer.from([0xf7])])
+const pack=(a:number,b:number,op:number,p:Buffer=Buffer.alloc(0))=>Buffer.concat([Buffer.from('f00001','hex'),word(a),word(b),word(op),word(p.length),p,Buffer.from([0xf7])])
 const key=(name:string,p:number)=>name+':'+p
 const assert=(valid:()=>boolean)=>{if(!valid())throw new Error('operation superseded')}
 class DataUnavailable extends Error {}
@@ -20,7 +20,7 @@ export type PersistentHooks={acquire:(signal:AbortSignal)=>Promise<()=>void>;fau
 export class PersistentTransport {
  private tcp?:net.Socket;private udp?:dgram.Socket;private abort=new AbortController();private release?:()=>void;
  private opening?:Promise<void>;private shutdown?:Promise<void>;private heartbeat?:ReturnType<typeof setInterval>;private lastHeart=0;private peerPort=0;private tag=0;private ready=false;private stopped=false;private failed?:Error;private buf=Buffer.alloc(0);private waiters:Waiter[]=[];private inbox:Buffer[]=[];private hello?:Buffer;private helloWake?:()=>void;
- private objects=new Map<string,number>();private names=new Map<number,string>();private subscribed=new Map<string,{name:string;parameter:number;width:number}>();private values=new Map<string,FieldValue>();private pendingValues=new Map<string,{resolve:()=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();private tail:Promise<void>=Promise.resolve();private patchSid?:number;private version=0;private lastTx=0;
+ private objects=new Map<string,number>();private names=new Map<number,string>();private subscribed=new Map<string,{name:string;parameter:number;width:number}>();private values=new Map<string,FieldValue>();private pendingValues=new Map<string,{resolve:()=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();private tail:Promise<void>=Promise.resolve();private patchSid?:number;private version=0;
  constructor(private host:string,private hooks:PersistentHooks,private port=51321,private heartbeatMs=1000,private timeout=2500){}
  get healthy(){return this.ready&&!this.stopped&&!this.failed&&Date.now()-this.lastHeart<Math.max(3500,this.heartbeatMs*3.5)}
  get active(){return !!this.opening&&!this.stopped&&!this.failed}
@@ -28,7 +28,7 @@ export class PersistentTransport {
  private log(m:string){this.hooks.log('DEV189 '+m)}
  private rejectAll(e:Error){for(const w of this.waiters.splice(0)){clearTimeout(w.timer);w.reject(e)}for(const w of this.pendingValues.values()){clearTimeout(w.timer);w.reject(e)}this.pendingValues.clear();this.helloWake?.()}
  private fail(reason:string){if(this.stopped||this.failed)return;this.failed=new Error(reason);this.ready=false;this.log('SESSION FAULT '+reason);try{this.hooks.fault(reason)}catch(e){this.log('fault persistence error '+String(e))}this.rejectAll(this.failed);void this.close(false).catch(e=>this.log('close failed '+String(e)))}
- private send(b:Buffer){if(this.stopped||this.failed||!this.tcp?.writable)throw this.failed??new Error('AH-Net socket unavailable');if(this.ready&&!this.healthy)throw new Error('AH-Net heartbeat stale');if(this.tcp.writableLength+b.length>256*1024)throw new Error('AH-Net TX backlog exceeded');this.tcp.write(b);this.lastTx=Date.now()}
+ private send(b:Buffer){if(this.stopped||this.failed||!this.tcp?.writable)throw this.failed??new Error('AH-Net socket unavailable');if(this.ready&&!this.healthy)throw new Error('AH-Net heartbeat stale');if(this.tcp.writableLength+b.length>256*1024)throw new Error('AH-Net TX backlog exceeded');this.tcp.write(b)}
  private dispatch(f:Buffer){
   if(this.tag&&f[2]!==this.tag)throw new Error('unexpected AH-Net session tag');
   const a=f.readUInt16BE(3),b=f.readUInt16BE(5),op=f.readUInt16BE(7),n=f.readUInt16BE(9),name=this.names.get(a);
@@ -82,7 +82,7 @@ export class PersistentTransport {
  private async patch(){if(this.patchSid!==undefined)return this.patchSid;const a=await this.register('Patch Manager',PATCH),b=await this.register('Patch Manager',REG);if(a!==b||this.names.has(a))throw new Error('Patch registration mismatch');this.patchSid=a;return a}
  scene(scene:number,valid:()=>boolean,prepare?:(original:SceneImage|null)=>SceneImage|undefined){if(!Number.isInteger(scene)||scene<1||scene>500)return Promise.reject(new Error('invalid saved scene number'));return this.run(valid,async()=>{
   let inTransfer=false;try{const sid=await this.patch();const match=(f:Buffer)=>f.readUInt16BE(3)===PATCH&&f.readUInt16BE(5)===sid&&f.readUInt16BE(7)===2;
-  const send=(op:number,p=Buffer.alloc(0))=>{assert(valid);this.send(pack(sid,PATCH,op,p))};const data=async()=>Buffer.from((await this.wait(match)).subarray(11,-1));
+  const send=(op:number,p:Buffer=Buffer.alloc(0))=>{assert(valid);this.send(pack(sid,PATCH,op,p))};const data=async()=>Buffer.from((await this.wait(match)).subarray(11,-1));
   inTransfer=true;send(0x0104,word(scene));const first=await data();if(first.length!==320)throw new Error('invalid scene header');let result:SceneImage|null=null;
   if(!first.every(b=>b===0)){const chunks=[first];for(let i=1;i<6;i++){const b=await data();if(i<5?b.length!==15000:b.length<1||b.length>=15000)throw new Error('invalid scene chunk');chunks.push(b)}send(0x0115,word(scene));const h=await data();if(h.length!==6||h.readUInt16BE(0)!==scene||h.readUInt16BE(4)!==1240)throw new Error('invalid scene filter header');const filter=await data();result={scene:chunks,filter};validateImage(result)}
   inTransfer=false;if(prepare){assert(valid);let image:SceneImage|undefined;try{image=prepare(result);if(image)validateImage(image)}catch(e){throw new DataUnavailable(String(e))}if(image){inTransfer=true;send(0x0105,word(scene));for(const chunk of image.scene)send(0x0106,chunk);send(0x0114);if((await data()).length!==0)throw new Error('scene upload acknowledgement mismatch');send(0x0116,Buffer.concat([word(scene),word(0),word(image.filter.length)]));send(0x0116,image.filter);if((await data()).length!==0)throw new Error('scene filter acknowledgement mismatch');this.log('UPLOAD ACKNOWLEDGED scene='+scene+'; fresh readback required');inTransfer=false}}return result;}catch(e){if(inTransfer&&!this.stopped)this.fail('interrupted patch transfer: '+String(e));throw e}

@@ -4,19 +4,18 @@ import { protectedCopy, protectedCopyBatch, protectedUndo, protectedTransfer, pe
 import { protectedReader, protectedSceneReader, suspendHost, protectionDelay, protectedState, clearProtectedFault, MIXER_LIMITS, attachPersistent, detachPersistent, persistentHealthy, persistentCoverage } from './protected-read.js'
 import { resolveDynamicLabels } from './dynamic-labels.js'
 import { saveSceneBackup, loadSceneBackup, backupDirectory, sceneFingerprint, type SceneImage, type BeforeSceneWrite } from './scene-backup.js'
-import { restoreSceneImage, readSceneImage } from './scene-operations.js'
-import {storeCapturedBatch, type StoreBatchCallbacks} from './batch-store.js'
+import {type StoreBatchCallbacks} from './batch-store.js'
 import {parseEvidenceChannels,routingEvidenceFields,routingEvidenceReport,readEvidenceScene,collectEvidence} from './routing-evidence.js'
 import {createFastSync, syncPlan, targetedField, fieldKey, validSyncValue, type SyncField, type SyncKind} from './fast-sync.js'
-import { fullSnapshotObjects, storeSnapshotObjects, confirmStoreInputLevels, auditFullSnapshot, compareEditorOracle, validateFullSnapshotLayout, summarizeSceneCoverage } from './full-snapshot.js'
+import { storeSnapshotObjects } from './full-snapshot.js'
 import { readProcessingWithRecovery, processingObjects, auditProcessing } from './processing.js'
 import { channelNamePlan, channelNameValues } from './channel-names.js'
 import { SERVICE_SLOTS, serviceSlotLabel, validServiceScene, createStoreMovementGuard, type ServiceSlotId } from './service-layout.js'
-import { BlankSceneError, standaloneTemplateStore, validateStandaloneDestination, inspectPreviousStore59, experimentalStore59, copySceneLive, copySceneBatch, probeLiveSceneRead, probeEditorRegisteredLiveScene, probeLiveAfterVerifiedStoredScene, watchPhysicalSceneStore, readStoredSceneDiagnostic, auditSavedSceneRecords } from './scene-operations.js'
+import { validateStandaloneDestination, inspectPreviousStore59, probeLiveSceneRead, probeEditorRegisteredLiveScene, probeLiveAfterVerifiedStoredScene, readStoredSceneDiagnostic, auditSavedSceneRecords } from './scene-operations.js'
 
-import { serializeSceneRecords, parseSceneRecords, stripObjects, reconstructStripCandidates, reconstructInputStateCandidate, reconstructInputFadersCandidate, reconstructCh38Candidate, compareSceneRecords, type SceneRecord } from './scene-records.js'
+import { parseSceneRecords, stripObjects, reconstructStripCandidates, reconstructInputStateCandidate, reconstructInputFadersCandidate, reconstructCh38Candidate, compareSceneRecords, type SceneRecord } from './scene-records.js'
 import net, { type Socket } from 'node:net'
-import { createProcessingSession, readProcessingObject, readStripObject, readRawSnapshot, closeReadbackSession, readMixMixerPositions, closeMixMixerSession, readDcaLevelPositions, readMuteStates, readMuteState } from './ahnet.js'
+import { createProcessingSession, readStripObject, readRawSnapshot, closeReadbackSession, closeMixMixerSession, readMuteStates } from './ahnet.js'
 import {
   InstanceBase,
   InstanceStatus,
@@ -211,6 +210,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
       return {text:`${role.toUpperCase()} VERIFIED\n${targets}\nPRESS UNDO`,bgcolor:0x247449,color:0xffffff};
     if((role==='copy'&&mode==='copy_source')||(role==='store'&&mode==='store_select'))
       return {text:`UNDO ${role.toUpperCase()}\n${targets}`,bgcolor:0x286e7a,color:0xffffff};
+    return undefined;
   }
   private async handleIntegratedUndo(role:'copy'|'store'):Promise<boolean>{
     if(this.undoRunning)return true;
@@ -1087,7 +1087,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     if(!targets.length||targets.some(d=>this.isSceneProtected(d))||Date.now()>=this.storeUntil||!this.canServiceStore()||this.storeEpoch!==this.cacheEpoch||targets.some(d=>!SERVICE_SLOTS.some(s=>this.getServiceScene(s.id)===d))){this.cancelStoreSelection();return}
     this.clearSelectionIdle();this.clearStoreTimer();this.storeMovementRevision=0;this.storeVerified=[];this.storeFailed=0;this.storeWritten=0;this.storeActive=targets[0];this.serviceMode='store_running';this.stopAllFaderHolds();this.publishStorePhase('reading');this.publishServiceMode();
     let ok=false,writeMayHaveOccurred=false;
-    const host=this.config.host,epoch=this.cacheEpoch,scene=targets[0];
+    const scene=targets[0];
     const attempt=()=>this.diagnosticFullSnapshot(0,false,scene,{destination:scene,confirmation:`OVERWRITE ${scene} PARTIAL`,allowSame:true,batch:{targets,callbacks:{
       active:d=>{this.storeActive=d;this.storeDestination=d;this.storeSlot=SERVICE_SLOTS.find(s=>this.getServiceScene(s.id)===d)?.id;this.publishServiceMode()},
       captured:()=>{this.publishStorePhase('storing');this.publishServiceMode()},
@@ -1237,11 +1237,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
   // Report the latest mixer-originated recall, or the last recall command we sent
   // through an active socket. The latter is NOT a mixer readback guarantee.
   private lastSceneForButtons: number | undefined
-  private lastSceneOrigin: 'mixer' | 'sent' | 'unknown' = 'unknown'
   getLastSceneForButtons(): number | undefined { return this.lastSceneForButtons }
   private publishLastSceneForButtons(scene: number | undefined, origin: 'mixer' | 'sent' | 'unknown'): void {
     this.lastSceneForButtons = scene
-    this.lastSceneOrigin = origin
     this.setVariableValues({
       gld_scene_button_last: scene === undefined ? 'unknown' : String(scene),
       gld_scene_button_source: origin,
@@ -1429,8 +1427,6 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
   private readonly ahnetCooldownMs = 3000
   private get fastSyncCooldownMs():number { return this.persistentLive()?0:Math.max(1500,this.recallSettleMs()) }
   private recallSettleMs():number { return normalizeRecallDelay(this.config?.recallSettleMs) }
-  private readonly ahnetFailureBackoffMs = 30000
-  private readonly ahnetBusyRetryMs = 15000
   private dev53RetryTimer?: ReturnType<typeof setTimeout>
   private sceneRefreshTimer?: ReturnType<typeof setTimeout>
   private pendingResyncChannels = new Set<number>()
@@ -1911,24 +1907,6 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     this.stripPending().set(key,{value,firstAt:prior&&!prior.expired?prior.firstAt:now,sentAt:now})
     this.observedStripMidi.set(key, { value, at: now,source:'commanded' });this.scheduleFaderVerification()
     this.log('info', `${kind} ${index}: absolute fader ${normalized} requested (MIDI ${value}; target cached, not feedback-confirmed)`)
-  }
-
-  // Inventory non-input positions alongside the 48-input snapshot.
-  // A missing position is explicitly UNKNOWN; no unsafe MIDI request is made.
-  private reportNonInputSnapshotCoverage(): void {
-    const now = Date.now()
-    const groups: Array<[string, string[]]> = [
-      ['DCA', Array.from({ length: 16 }, (_, i) => `DCA ${i + 1}`)],
-      ['Main', (this.config.mainMixIndex ?? 0) >= 1 && (this.config.mainMixIndex ?? 0) <= 20 ? [`Mix ${this.config.mainMixIndex}`] : []],
-      ['SUB', (this.config.subMixIndex ?? 0) >= 1 && (this.config.subMixIndex ?? 0) <= 20 ? [`Mix ${this.config.subMixIndex}`] : []],
-    ]
-    for (const [label, keys] of groups) {
-      const fresh = keys.filter(key => {
-        const observation = this.observedStripMidi.get(key)
-        return observation && now - observation.at <= 120000
-      })
-      this.log('info', `DEV52 EXTENDED SNAPSHOT ${label}: ${fresh.length}/${keys.length} recently initialized/observed positions; ${keys.length - fresh.length} unknown. Main/SUB and DCA now use individually registered verified level readback.`)
-    }
   }
 
   private stripCacheKey(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number): string {
@@ -2703,8 +2681,6 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
       else if(this.pendingNames){this.pendingNames=false;void this.runNameRefresh()}
     },Math.max(5,delay+5));this.sceneRefreshTimer.unref?.();
   }
-
-  private schedulePartialSyncRecovery(done:number,total:number):void{this.log('warn',`DEV182 partial data validation ${done}/${total}; valid values preserved; no automatic retry`)}
 
   // Opt-in, bounded read-only diagnostic: one session, CH38 only, 20 seconds.
   async calibrateCh38(): Promise<void> {

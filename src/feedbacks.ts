@@ -234,7 +234,6 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
       options: [{ type: 'number', id: 'scene', label: 'Scene number', default: 1, min: 1, max: 500 }],
       callback: (event) => {
         const scene = Number(event.options.scene)
-        const state = self.getSceneState()
         return Number.isInteger(scene) && scene >= 1 && scene <= 500 && self.getLastSceneForButtons() === scene
       },
     },

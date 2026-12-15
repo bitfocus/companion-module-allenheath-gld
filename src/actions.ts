@@ -1,4 +1,4 @@
-import { SERVICE_SLOTS, serviceSlotLabel, type ServiceSlotId } from './service-layout.js'
+import { SERVICE_SLOTS, serviceSlotLabel } from './service-layout.js'
 import type ModuleInstance from './main.js'
 
 // Action IDs are intentionally unchanged from Dev72 so existing Stream Deck

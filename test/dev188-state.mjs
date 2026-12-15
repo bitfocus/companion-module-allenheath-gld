@@ -7,7 +7,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import ModuleInstance from '../dist/main.js'
 import {targetedField} from '../dist/fast-sync.js'
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'dev185-state-'));process.env.HOME=home
-const host='127.0.0.3';let peer,packets=[],vars={},logs=[],defs
+const host='127.0.0.1';let peer,packets=[],vars={},logs=[],defs
 const midi=net.createServer(s=>{peer=s;s.on('data',b=>packets.push(Buffer.from(b)));s.on('error',()=>{})})
 await new Promise(r=>midi.listen(0,host,r))
 const x=new ModuleInstance({_isInstanceContext:true,id:'dev185-state'});Object.assign(x,{log:(l,m)=>logs.push(m),setVariableValues:v=>Object.assign(vars,v),setActionDefinitions:d=>defs=d,setFeedbackDefinitions:()=>{},setPresetDefinitions:()=>{},setVariableDefinitions:()=>{},checkFeedbacks:()=>{},updateStatus:()=>{}})

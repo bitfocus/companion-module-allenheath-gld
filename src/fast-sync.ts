@@ -18,7 +18,7 @@ export function syncPlan(channels:number[],outputs:boolean,main:number,sub:numbe
 export const fieldKey=(f:Pick<SyncField,'kind'|'index'|'type'>)=>`${f.kind}:${f.index}:${f.type}`
 export const targetedField=(kind:SyncKind,index:number,type:SyncField['type'],outputs:boolean,main:number,sub:number)=>syncPlan(Array.from({length:48},(_,i)=>i+1),outputs,main,sub).find(f=>f.kind===kind&&f.index===index&&f.type===type)
 export const validSyncValue=(f:SyncField,v:Buffer|undefined):boolean=>!!v&&v.length===f.width&&(f.type==='mute'?(v[0]===0||v[0]===1):(v.readUInt16BE()<=0x26aa||v.readUInt16BE()>=0x4a00&&v.readUInt16BE()<=0x8a00))
-export function createFastSync(host:string,log:(s:string)=>void,port?:number,limits?:Limits){
+export function createFastSync(host:string,log:(s:string)=>void,_port?:number,limits?:Limits){
  const session=protectedReader(host,log,limits??MIXER_LIMITS);let cancelled=false;
  return {cancel(){cancelled=true;session.close()},async read(plan:SyncField[],valid:()=>boolean,progress:(done:number,total:number)=>void,onField?:(f:SyncField,value:number|undefined,requestedAt:number)=>void,extra?:{objects:readonly ObjectPlan[];complete:(values:ReadonlyMap<string,ReadonlyMap<number,Buffer>>)=>void}){
   const results=new Map<SyncField,number>();const current=()=>!cancelled&&valid();
