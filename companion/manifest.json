@@ -1,38 +1,38 @@
 {
-  "$schema": "../node_modules/@companion-module/base/assets/manifest.schema.json",
-  "type": "connection",
-  "id": "allenheath-gld",
-  "name": "Allen & Heath GLD-80",
-  "shortname": "GLD-80",
-  "description": "Control GLD-80 scenes, native crossfade settings, faders and mutes with live feedback and protected scene operations.",
-  "version": "0.1.198",
-  "license": "MIT",
-  "maintainers": [
-    {
-      "name": "Josh Josephson"
-    }
-  ],
-  "runtime": {
-    "type": "node26",
-    "api": "nodejs-ipc",
-    "apiVersion": "0.0.0",
-    "entrypoint": "../dist/main.js",
-    "permissions": {
-      "filesystem": true
-    }
-  },
-  "legacyIds": [],
-  "manufacturer": "Allen & Heath",
-  "products": [
-    "GLD-80"
-  ],
-  "keywords": [
-    "audio",
-    "mixer",
-    "midi",
-    "scenes",
-    "crossfade"
-  ],
-  "repository": "git+https://github.com/bitfocus/companion-module-allenheath-gld.git",
-  "bugs": "https://github.com/bitfocus/companion-module-allenheath-gld/issues"
+	"$schema": "../node_modules/@companion-module/base/assets/manifest.schema.json",
+	"type": "connection",
+	"id": "allenheath-gld",
+	"name": "Allen & Heath GLD-80",
+	"shortname": "GLD-80",
+	"description": "Control GLD-80 scenes, native crossfade settings, faders and mutes with live feedback and protected scene operations.",
+	"version": "0.1.199",
+	"license": "MIT",
+	"maintainers": [
+		{
+			"name": "Josh Josephson"
+		}
+	],
+	"runtime": {
+		"type": "node26",
+		"api": "nodejs-ipc",
+		"apiVersion": "0.0.0",
+		"entrypoint": "../dist/main.js",
+		"permissions": {
+			"filesystem": true
+		}
+	},
+	"legacyIds": [],
+	"manufacturer": "Allen & Heath",
+	"products": [
+		"GLD-80"
+	],
+	"keywords": [
+		"audio",
+		"mixer",
+		"midi",
+		"scenes",
+		"crossfade"
+	],
+	"repository": "git+https://github.com/bitfocus/companion-module-allenheath-gld.git",
+	"bugs": "https://github.com/bitfocus/companion-module-allenheath-gld/issues"
 }

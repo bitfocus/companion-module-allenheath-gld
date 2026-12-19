@@ -1,43 +1,43 @@
 {
-  "name": "companion-module-allenheath-gld",
-  "version": "0.1.198",
-  "main": "dist/main.js",
-  "type": "module",
-  "scripts": {
-    "build": "rimraf dist && yarn build:main",
-    "build:main": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json --watch",
-    "package": "yarn build && companion-module-build",
-    "check": "companion-module-check",
-    "test": "yarn build && node test/run.mjs",
-    "format": "prettier -w src test",
-    "lint": "eslint src test"
-  },
-  "license": "MIT",
-  "engines": {
-    "node": "^26.5",
-    "yarn": "^4"
-  },
-  "dependencies": {
-    "@companion-module/base": "2.1.3"
-  },
-  "devDependencies": {
-    "@companion-module/tools": "^3.1.1",
-    "@types/node": "^26.6.4",
-    "eslint": "^10.12.0",
-    "prettier": "^3.9.9",
-    "rimraf": "^6.1.3",
-    "typescript": "~6.0.3",
-    "typescript-eslint": "^8.71.0"
-  },
-  "prettier": "@companion-module/tools/.prettierrc.json",
-  "packageManager": "yarn@4.18.1",
-  "description": "Companion control for Allen & Heath GLD-80 digital mixers",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/bitfocus/companion-module-allenheath-gld.git"
-  },
-  "bugs": {
-    "url": "https://github.com/bitfocus/companion-module-allenheath-gld/issues"
-  }
+	"name": "companion-module-allenheath-gld",
+	"version": "0.1.199",
+	"main": "dist/main.js",
+	"type": "module",
+	"scripts": {
+		"build": "rimraf dist && yarn build:main",
+		"build:main": "tsc -p tsconfig.build.json",
+		"dev": "tsc -p tsconfig.build.json --watch",
+		"package": "yarn build && companion-module-build",
+		"check": "companion-module-check",
+		"test": "yarn build && node test/run.mjs",
+		"format": "prettier -w src test",
+		"lint": "eslint src test"
+	},
+	"license": "MIT",
+	"engines": {
+		"node": "^26.5",
+		"yarn": "^4"
+	},
+	"dependencies": {
+		"@companion-module/base": "2.1.3"
+	},
+	"devDependencies": {
+		"@companion-module/tools": "^3.1.1",
+		"@types/node": "^26.6.4",
+		"eslint": "^10.12.0",
+		"prettier": "^3.9.9",
+		"rimraf": "^6.1.3",
+		"typescript": "~6.0.3",
+		"typescript-eslint": "^8.71.0"
+	},
+	"prettier": "@companion-module/tools/.prettierrc.json",
+	"packageManager": "yarn@4.18.1",
+	"description": "Companion control for Allen & Heath GLD-80 digital mixers",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/bitfocus/companion-module-allenheath-gld.git"
+	},
+	"bugs": {
+		"url": "https://github.com/bitfocus/companion-module-allenheath-gld/issues"
+	}
 }

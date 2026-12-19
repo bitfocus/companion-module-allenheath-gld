@@ -1,27 +1,110 @@
-import { FADE_PRESETS, FADE_CUSTOM_INDEX, FADE_CUSTOM_KEYS, CUSTOM_FADE_DEFAULT, CUSTOM_FADE_MAX, customFade, adjustFade, type FadeChoice, protectedFadeBatch } from './scene-fade.js'
+import {
+	FADE_PRESETS,
+	FADE_CUSTOM_INDEX,
+	FADE_CUSTOM_KEYS,
+	CUSTOM_FADE_DEFAULT,
+	CUSTOM_FADE_MAX,
+	customFade,
+	adjustFade,
+	type FadeChoice,
+	protectedFadeBatch,
+} from './scene-fade.js'
 import { protectedStore } from './protected-store.js'
-import { protectedCopy, protectedCopyBatch, protectedUndo, protectedTransfer, pendingSceneWrite }  from './protected-scene-write.js'
-import { protectedReader, protectedSceneReader, suspendHost, protectionDelay, protectedState, clearProtectedFault, recoverableIdleFault, MIXER_LIMITS, attachPersistent, detachPersistent, persistentHealthy, persistentCoverage } from './protected-read.js'
-import { saveSceneBackup, loadSceneBackup, backupDirectory, sceneFingerprint, type SceneImage, type BeforeSceneWrite } from './scene-backup.js'
-import {type StoreBatchCallbacks} from './batch-store.js'
-import {parseEvidenceChannels,routingEvidenceFields,routingEvidenceReport,readEvidenceScene,collectEvidence} from './routing-evidence.js'
-import {createFastSync, syncPlan, targetedField, fieldKey, validSyncValue, type SyncField, type SyncKind} from './fast-sync.js'
+import {
+	protectedCopy,
+	protectedCopyBatch,
+	protectedUndo,
+	protectedTransfer,
+	pendingSceneWrite,
+} from './protected-scene-write.js'
+import {
+	protectedReader,
+	protectedSceneReader,
+	suspendHost,
+	protectionDelay,
+	protectedState,
+	clearProtectedFault,
+	recoverableIdleFault,
+	MIXER_LIMITS,
+	attachPersistent,
+	detachPersistent,
+	persistentHealthy,
+	persistentCoverage,
+} from './protected-read.js'
+import {
+	saveSceneBackup,
+	loadSceneBackup,
+	backupDirectory,
+	sceneFingerprint,
+	type SceneImage,
+	type BeforeSceneWrite,
+} from './scene-backup.js'
+import { type StoreBatchCallbacks } from './batch-store.js'
+import {
+	parseEvidenceChannels,
+	routingEvidenceFields,
+	routingEvidenceReport,
+	readEvidenceScene,
+	collectEvidence,
+} from './routing-evidence.js'
+import {
+	createFastSync,
+	syncPlan,
+	targetedField,
+	fieldKey,
+	validSyncValue,
+	type SyncField,
+	type SyncKind,
+} from './fast-sync.js'
 import { storeSnapshotObjects } from './full-snapshot.js'
 import { readProcessingWithRecovery, processingObjects, auditProcessing } from './processing.js'
 import { channelNamePlan, channelNameValues, channelCatalog, CHANNEL_CATALOG_UNAVAILABLE } from './channel-names.js'
-import { SERVICE_SLOTS, serviceSlotLabel, validServiceScene, createStoreMovementGuard, type ServiceSlotId } from './service-layout.js'
-import { validateStandaloneDestination, inspectPreviousStore59, probeLiveSceneRead, probeEditorRegisteredLiveScene, probeLiveAfterVerifiedStoredScene, readStoredSceneDiagnostic, auditSavedSceneRecords } from './scene-operations.js'
-
-import { parseSceneRecords, stripObjects, reconstructStripCandidates, reconstructInputStateCandidate, reconstructInputFadersCandidate, reconstructCh38Candidate, compareSceneRecords, type SceneRecord } from './scene-records.js'
-import net, { type Socket } from 'node:net'
-import { createProcessingSession, readStripObject, readRawSnapshot, closeReadbackSession, closeMixMixerSession, readMuteStates } from './ahnet.js'
 import {
-  InstanceBase,
-  InstanceStatus,
-  type SomeCompanionConfigField,
-} from '@companion-module/base'
+	SERVICE_SLOTS,
+	serviceSlotLabel,
+	validServiceScene,
+	createStoreMovementGuard,
+	type ServiceSlotId,
+} from './service-layout.js'
+import {
+	validateStandaloneDestination,
+	inspectPreviousStore59,
+	probeLiveSceneRead,
+	probeEditorRegisteredLiveScene,
+	probeLiveAfterVerifiedStoredScene,
+	readStoredSceneDiagnostic,
+	auditSavedSceneRecords,
+} from './scene-operations.js'
 
-import { GetConfigFields, normalizeConfig, normalizeRecallDelay, normalizeSelectionTimeout, parseProtectedScenes, type ModuleConfig } from './config.js'
+import {
+	parseSceneRecords,
+	stripObjects,
+	reconstructStripCandidates,
+	reconstructInputStateCandidate,
+	reconstructInputFadersCandidate,
+	reconstructCh38Candidate,
+	compareSceneRecords,
+	type SceneRecord,
+} from './scene-records.js'
+import net, { type Socket } from 'node:net'
+import {
+	createProcessingSession,
+	readStripObject,
+	readRawSnapshot,
+	closeReadbackSession,
+	closeMixMixerSession,
+	readMuteStates,
+} from './ahnet.js'
+import { InstanceBase, InstanceStatus, type SomeCompanionConfigField } from '@companion-module/base'
+
+import {
+	GetConfigFields,
+	normalizeConfig,
+	normalizeRecallDelay,
+	normalizeSelectionTimeout,
+	parseProtectedScenes,
+	type ModuleConfig,
+} from './config.js'
 import { UpdateVariableDefinitions, type VariablesSchema } from './variables.js'
 import { UpgradeScripts } from './upgrades.js'
 import { UpdateActions, type ActionsSchema } from './actions.js'
@@ -30,11 +113,11 @@ import { UpdatePresets } from './presets.js'
 import { SceneTracker, type SceneSnapshot } from './scene-tracker.js'
 
 export type ModuleSchema = {
-  config: ModuleConfig
-  secrets: undefined
-  actions: ActionsSchema
-  feedbacks: FeedbacksSchema
-  variables: VariablesSchema
+	config: ModuleConfig
+	secrets: undefined
+	actions: ActionsSchema
+	feedbacks: FeedbacksSchema
+	variables: VariablesSchema
 }
 
 export { UpgradeScripts }
@@ -43,2981 +126,5833 @@ const OBSERVED_STATE_MS = 10 * 60 * 1000
 const COMMAND_BUDGET_MS = 45 * 1000
 
 export default class ModuleInstance extends InstanceBase<ModuleSchema> {
-  config!: ModuleConfig
-  sceneWritesPaused():boolean{return !this.config?.protectedReadback}
-  private async waitForSceneNetwork(valid:()=>boolean):Promise<void>{
-    // Hold the operator's operation lock while current background work winds down.
-    // No additional network requests are generated by this local wait.
-    const deadline=Date.now()+150000;
-    while(this.ahnetRunning||this.liveProbeBusy||Date.now()-this.productionStats().connectedAt<15000){
-      if(!valid()||Date.now()>=deadline)throw new Error('NO WRITE SENT: cancelled or timed out waiting for mixer readback');
-      await new Promise<void>(resolve=>setTimeout(resolve,100));
-    }
-    if(!valid()||this.ahnetLocked||protectedState(this.config.host).fault||pendingSceneWrite(this.config.host))throw new Error('NO WRITE SENT: mixer offline or protection active');
-  }
-  private reflectSceneProtection():void {
-    try{if(!protectedState(this.config.host).fault&&!pendingSceneWrite(this.config.host))return}catch(e){this.log('error','DEV187 protection state unreadable: '+String(e))}
-    this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.publishHealth();
-  }
-  private copyAllowed():boolean {
-    if(!this.canScheduleReads())return false;
-    try{return !protectedState(this.config.host).fault&&!pendingSceneWrite(this.config.host)}catch(e){this.log('error','DEV187 recovery record unreadable: '+String(e));return false}
-  }
-  private sceneWriteBusy = false
-  private nameReadSession?: ReturnType<typeof protectedReader>
-  private namesPublished=false
-  private channelLabels:Record<string,string>={}
-  private channelNamesStatus='NOT READ'
-  getChannelDisplayLabel(kind:'input'|'dca',index:number):string {return this.channelLabels[`${kind}_${index}_label`]??`${kind==='input'?'CH':'DCA'} ${index}`}
-  getChannelNamesStatus():string {return this.channelNamesStatus}
-  // Catalog is metadata, not an authorization for mixer commands. Retain only
-  // previously validated names from this exact host, with their original timestamp.
-  private verifiedCatalog?: {host:string;json:string}
-  private publishChannelNames(status:string,values?:Record<string,string>):void {
-    const host=this.config?.host;
-    if(this.verifiedCatalog&&this.verifiedCatalog.host!==host){
-      this.verifiedCatalog=undefined;this.channelLabels={};this.namesPublished=false;values={...channelNameValues(),...values};
-    }
-    this.channelNamesStatus=status;
-    if(values)this.channelLabels={...this.channelLabels,...values};
-    const fresh=channelCatalog(host,status,values);
-    if(host&&fresh!==CHANNEL_CATALOG_UNAVAILABLE)this.verifiedCatalog={host,json:fresh};
-    this.setVariableValues({...values,gld_channel_names_status:status,gld_channel_catalog:this.verifiedCatalog?.json??CHANNEL_CATALOG_UNAVAILABLE});
-    this.checkFeedbacks('channel_display');
-  }
-  private acceptChannelNames(raw:ReadonlyMap<string,ReadonlyMap<number,Buffer>>):void {
-    // A DCA label problem must not discard all 48 verified inputs.
-    this.namesReadThisConnection=true;
-    try {
-      this.publishChannelNames('64/64 READ',channelNameValues(raw));this.namesPublished=true;
-      this.log('info','DEV196 CHANNEL NAMES READ OK inputs=48/48 dcas=16/16');
-    } catch(e) {
-      try {
-        const inputs=channelNameValues(raw,true);
-        this.publishChannelNames('48/48 INPUTS READ',inputs);this.namesPublished=true;
-        this.log('warn','DEV196 DCA name data incomplete; verified input catalog published: '+String(e));
-      } catch(inputError) {
-        this.publishChannelNames('DATA INVALID — cached labels retained');
-        this.log('warn','DEV196 input name validation: '+String(inputError)+'; no automatic network retry');
-      }
-    }
-  }
-  getServiceSlotDisplayLabel(slot:ServiceSlotId):string {return serviceSlotLabel(this.config,slot)}
-  private publishServiceLabels():void {
-    this.setVariableValues(Object.fromEntries(SERVICE_SLOTS.map(s=>[`service_${s.id}_label`,this.getServiceSlotDisplayLabel(s.id)])))
-  }
-  private invalidateChannelNames():void {
-    this.nameReadSession?.close();this.pendingNames=false;
-    if(this.namesPublished||(this.verifiedCatalog&&this.verifiedCatalog.host===this.config?.host))this.publishChannelNames('CACHED — not refreshed for this scene');else this.publishChannelNames('NOT READ');
-  }
-  private pendingNames=false
-  private namesReadThisConnection=false
-  private queueChannelNames():void {
-    if(!this.config.autoChannelNames||this.namesReadThisConnection)return;
-    this.pendingNames=true;this.wakeReadScheduler();
-  }
-  async refreshChannelNames(automatic=false):Promise<void> {
-    if(this.nameReadSession)return;
-    if(!this.canScheduleReads()){if(!automatic)this.log('warn','DEV185 name refresh unavailable: offline, disabled or protected');return}
-    this.pendingNames=true;this.wakeReadScheduler();
-  }
-  private async runNameRefresh():Promise<void> {
-    const socket=this.getConnectedSocket();if(!socket||!this.canScheduleReads())return;
-    const epoch=this.cacheEpoch,config=this.config;
-    const valid=()=>!this.stopping&&this.config===config&&this.cacheEpoch===epoch&&this.getConnectedSocket()===socket&&this.serviceMode==='recall'&&!this.sceneWriteBusy&&!this.undoUntil;
-    const session=protectedReader(config.host,m=>this.log('debug',m),MIXER_LIMITS);
-    this.nameReadSession=session;this.ahnetRunning=true;
-    this.publishChannelNames('READING');
-    try {
-      const result=await session.readMany(channelNamePlan(),valid,()=>{});
-      if(!valid())return;
-      this.acceptChannelNames(result.values);
-    } catch(e) {
-      if(valid()){this.publishChannelNames('READ FAILED — cached labels retained');this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.log('warn',`DEV185 CHANNEL NAMES READ FAILED: ${String(e)}; AH-Net paused`)}
-    } finally {
-      session.close();if(this.nameReadSession===session){this.nameReadSession=undefined;this.ahnetRunning=false;this.wakeReadScheduler()}
-    }
-  }
-  // DEV173: one verified write operation (including a multi-destination batch).
-  // Durable backup files survive restart; automatic undo deliberately does not.
-  private undoKind?: 'copy'|'store'|'fade'
-  private undoJournal?: {host:string; socket:Socket; config:ModuleConfig; entries:{destination:number;id:string;blank:boolean;after?:string}[]}
-  private undoPending=false
-  private undoUntil=0
-  private undoArmEpoch=0
-  private undoTimer?:ReturnType<typeof setTimeout>
-  private undoRunning=false
-  private undoDone=0
-  private undoTotal=0
-  private undoMessage=''
-  private undoResultTimer?:ReturnType<typeof setTimeout>
-  private clearUndoResult():void {if(this.undoResultTimer)clearTimeout(this.undoResultTimer);this.undoResultTimer=undefined;this.undoMessage=''}
-  private scheduleUndoVerifiedClear():void {
-    if(this.undoResultTimer)clearTimeout(this.undoResultTimer)
-    this.undoResultTimer=undefined
-    if(this.stopping||this.undoMessage!=='UNDO VERIFIED')return
-    const timer=setTimeout(()=>{
-      if(this.undoResultTimer!==timer)return
-      this.undoResultTimer=undefined
-      if(this.stopping||this.undoRunning||this.undoMessage!=='UNDO VERIFIED')return
-      this.clearUndoResult();this.publishUndo()
-    },5000)
-    this.undoResultTimer=timer;timer.unref?.()
-  }
-  private clearUndoArm():void {if(this.undoTimer)clearTimeout(this.undoTimer);this.undoTimer=undefined;this.undoUntil=0}
-  private publishUndo():void {
-    const u=this.getUndoState();this.setVariableValues({gld_undo_status:u.status,gld_undo_message:u.text.replace(/\n/g,' ')});this.checkFeedbacks('scene_undo_state','operation_progress')
-  }
-  private invalidateUndo():void {this.clearUndoArm();this.undoJournal=undefined;this.undoPending=false;this.clearUndoResult();this.undoKind=undefined;this.publishUndo()}
-  private beginUndoWrite(kind:'copy'|'store'|'fade'):void {
-    this.clearFadeResult();this.invalidateUndo();this.undoKind=kind;const socket=this.getConnectedSocket();if(socket){this.undoJournal={host:this.config.host,socket,config:this.config,entries:[]};this.undoPending=true}
-  }
-  private finishUndoWrite(ok:boolean):void {
-    this.undoPending=false;const j=this.undoJournal;
-    if(!ok||!j||!j.entries.length||j.entries.some(e=>!e.after))this.undoJournal=undefined;
-    this.publishUndo()
-  }
-  private undoReady():boolean {
-    const j=this.undoJournal;return !!j&&!this.undoPending&&j.entries.length>0&&j.config===this.config&&j.socket===this.getConnectedSocket()&&j.host===this.config.host&&j.entries.every(e=>!e.blank&&!!e.after&&!this.isSceneProtected(e.destination))
-  }
-  getUndoState():{status:string;text:string;bgcolor:number;color:number} {
-    const j=this.undoJournal;const nums=j?.entries.map(e=>'#'+e.destination)??[];const label=nums.slice(0,3).join(' ')+(nums.length>3?' +'+(nums.length-3):'');
-    if(this.undoRunning)return {status:'running',text:`UNDOING\n${this.undoDone}/${this.undoTotal}`,bgcolor:0x286e7a,color:0xffffff};
-    if(this.undoMessage)return {status:this.undoMessage==='UNDO VERIFIED'?'verified':'failed',text:this.undoMessage,bgcolor:this.undoMessage==='UNDO VERIFIED'?0x247449:0x8a3033,color:0xffffff};
-    if(this.undoUntil>Date.now()&&this.undoReady()&&!this.sceneWriteBusy&&this.serviceMode==='recall'&&this.cacheEpoch===this.undoArmEpoch)return {status:'confirm',text:`CONFIRM UNDO\n${label}`,bgcolor:0xffd43b,color:0x171717};
-    if(this.undoReady()&&!this.sceneWriteBusy&&this.serviceMode==='recall')return {status:'ready',text:`UNDO\n${label}`,bgcolor:0x286e7a,color:0xffffff};
-    if(j&&!this.undoPending&&j.entries.some(e=>e.blank))return {status:'unavailable',text:'UNDO\nBLANK SCENE',bgcolor:0x465160,color:0xffffff};
-    return {status:'unavailable',text:'UNDO\nNOT AVAILABLE',bgcolor:0x465160,color:0xffffff}
-  }
-  // The existing command keys offer Undo for the latest operation of the matching kind.
-  // Immediate green result: press to arm. Later: open normal selection, then press the same key.
-  getIntegratedUndo(role:'copy'|'store'):{text:string;bgcolor:number;color:number}|undefined {
-    const mode=this.serviceMode;
-    if(this.undoRunning)return role===this.undoKind?this.getUndoState():{text:'PLEASE\nWAIT',bgcolor:0x465160,color:0xffffff};
-    if(mode==='recall'&&this.undoUntil>Date.now()&&this.undoReady()&&this.undoArmEpoch===this.cacheEpoch){
-      return role===this.undoKind?this.getUndoState():{text:'CANCEL\nUNDO',bgcolor:0xa62a35,color:0xffffff};
-    }
-    if(role!==this.undoKind)return;
-    if(mode==='recall'&&this.undoMessage)return this.getUndoState();
-    if(!this.undoReady()||this.sceneWriteBusy)return;
-    const label=(this.undoJournal?.entries??[]).slice(0,3).map(e=>'#'+e.destination).join(' ');
-    const more=(this.undoJournal?.entries.length??0)-3;
-    const targets=label+(more>0?' +'+more:'');
-    if(mode==='recall'&&((role==='copy'&&this.copyStatus==='verified')||(role==='store'&&this.storePhase==='stored')))
-      return {text:`${role.toUpperCase()} VERIFIED\n${targets}\nPRESS UNDO`,bgcolor:0x247449,color:0xffffff};
-    if((role==='copy'&&mode==='copy_source')||(role==='store'&&mode==='store_select'))
-      return {text:`UNDO ${role.toUpperCase()}\n${targets}`,bgcolor:0x286e7a,color:0xffffff};
-    return undefined;
-  }
-  private async handleIntegratedUndo(role:'copy'|'store'):Promise<boolean>{
-    if(this.undoRunning)return true;
-    if(this.serviceMode==='recall'&&this.undoUntil>Date.now()&&this.undoReady()&&this.undoArmEpoch===this.cacheEpoch){
-      if(role!==this.undoKind){this.clearUndoArm();this.publishUndo();return true}
-      await this.undoSceneWrite();return true;
-    }
-    if(this.serviceMode==='recall'&&this.undoMessage){
-      const matches=role===this.undoKind;this.clearUndoResult();this.publishUndo();return matches;
-    }
-    if(!this.getIntegratedUndo(role))return false;
-    // Leave source/destination selection before arming Undo; no scene is recalled.
-    if(this.serviceMode==='copy_source')this.cancelServiceWorkflow();
-    if(this.serviceMode==='store_select')this.cancelStoreSelection();
-    if(this.copyStatus==='verified')this.publishCopyStatus('idle','Ready to copy a scene');
-    if(this.storePhase==='stored'){this.clearStoreTimer();this.resetStoreBatch();this.publishStorePhase('idle')}
-    await this.undoSceneWrite();return true;
-  }
-  async undoSceneWrite():Promise<void> {
-    if(this.undoRunning)return;
-    if(this.undoMessage){this.clearUndoResult();this.publishUndo();return}
-    if(!this.copyAllowed()||this.stopping||this.sceneWriteBusy||this.ahnetLocked||this.serviceMode!=='recall'||!this.undoReady()){this.clearUndoArm();this.publishUndo();this.log('warn','DEV173 UNDO unavailable: busy, protected, blank, offline or no verified same-session write; NO WRITE SENT');return}
-    if(this.undoUntil<=Date.now()||this.undoArmEpoch!==this.cacheEpoch){this.clearUndoArm();this.undoArmEpoch=this.cacheEpoch;this.undoUntil=Date.now()+20000;this.undoTimer=setTimeout(()=>{this.clearUndoArm();this.publishUndo()},20000);this.undoTimer.unref?.();this.publishUndo();return}
-    const journal=this.undoJournal!,epoch=this.cacheEpoch;this.clearUndoArm();this.undoJournal=undefined;this.undoRunning=true;this.undoDone=0;this.undoTotal=journal.entries.length;this.sceneWriteBusy=true;this.stopAllFaderHolds();this.publishUndo();this.publishHealth();
-    const valid=()=>!this.stopping&&this.config===journal.config&&this.cacheEpoch===epoch&&this.getConnectedSocket()===journal.socket&&journal.entries.every(e=>!this.isSceneProtected(e.destination));
-    const log=(m:string)=>this.log('info',m);let active=0,uncertain=false;
-    try{
-      await this.waitForSceneNetwork(valid);
-      for(const e of journal.entries){active=e.destination;const backup=loadSceneBackup(journal.host,e.id);
-        if(backup.destination!==e.destination||!backup.image||!e.after)throw new Error('Missing original populated scene');
-        try{await protectedUndo(journal.host,e.destination,backup.image,e.after,log,valid,(stage,p)=>this.publishCopyProgress(stage,p))}catch(err){uncertain=String(err).includes('WRITE MAY HAVE OCCURRED');throw err}
-        this.undoDone++;this.publishUndo();
-      }
-      this.undoMessage='UNDO VERIFIED';this.log('info',`DEV173 UNDO VERIFIED ${this.undoDone}/${this.undoTotal}; original metadata, scene and recall filters restored; no recall`)
-    }catch(e){this.reflectSceneProtection();this.undoMessage=this.undoDone||uncertain?'UNDO STOPPED\nCHECK SCENES':'UNDO BLOCKED\nNO WRITE';this.log('error',`DEV173 UNDO ${this.undoDone}/${this.undoTotal} restored; Scene ${active}; ${String(e)}; ${uncertain?'WRITE MAY HAVE OCCURRED':this.undoDone?'PARTIAL UNDO':'NO WRITE SENT'}`);if(this.undoDone||uncertain){this.copySource=0;this.copyDestination=active;this.copyTargets=journal.entries.map(e=>e.destination);this.batchVerified=journal.entries.slice(0,this.undoDone).map(e=>e.destination);this.batchFailed=active;this.copyFailureNoWrite=false;this.serviceMode='copy_failed';this.publishCopyStatus('failed','UNDO STOPPED — inspect scenes before recall');this.publishServiceMode()}}
-    finally{this.undoRunning=false;this.sceneWriteBusy=false;this.scheduleUndoVerifiedClear();this.publishUndo();this.publishHealth();this.wakeReadScheduler()}
-  }
-
-  isSceneProtected(scene:number):boolean {
-    const list=parseProtectedScenes(this.config.protectedScenes);return !list||list.has(scene)||Number(this.config.blankStoreTemplate??0)===scene
-  }
-  private requireWritableScenes(scenes:readonly number[]):void {
-    if(scenes.some(d=>this.isSceneProtected(d)))throw new Error(`NO WRITE SENT: protected destination or invalid protection list (${scenes.join(', ')})`)
-  }
-  private backupBeforeWrite(host:string,destination:number,image:SceneImage|null,existingId?:string):ReturnType<BeforeSceneWrite> {
-    this.requireWritableScenes([destination]);if(this.config.host!==host||this.stopping)throw new Error('NO WRITE SENT: backup invalidated');
-    let id:string;try{id=existingId??saveSceneBackup(host,destination,image)}catch(e){throw new Error(`Scene ${destination} backup failed; verify module filesystem permission and backup folder access: ${String(e)}`)}this.log('info',`DEV167 BACKUP SAVED Scene ${destination} id=${id} ${image?'populated':'blank (not restorable)'} directory=${backupDirectory(host)}`)
-    const j=this.undoJournal;if(!this.undoPending||!j)return;
-    const entry:{destination:number;id:string;blank:boolean;after?:string}={destination,id,blank:!image};j.entries.push(entry);
-    return actual=>{entry.after=sceneFingerprint(actual)}
-  }
-  async restoreBackup(id:string,confirmation:string):Promise<void> {
-    if(this.sceneWritesPaused()){this.log('warn','DEV182 scene writes temporarily unavailable; use the physical GLD');return}
-
-    if(!this.copyAllowed()||this.sceneWriteBusy||this.serviceMode!=='recall'){this.log('warn','DEV167 RESTORE BLOCKED: offline, busy, or Store/readback disabled; NO WRITE SENT');return}
-    const host=this.config.host,epoch=this.cacheEpoch,config=this.config;let backup:ReturnType<typeof loadSceneBackup>;
-    try{backup=loadSceneBackup(host,id.trim());this.requireWritableScenes([backup.destination]);if(!backup.image)throw new Error('Blank backups cannot be restored; use native console scene management');if(confirmation!==`RESTORE ${backup.destination} SAME SHOW`)throw new Error(`Enter RESTORE ${backup.destination} SAME SHOW exactly`)}catch(e){this.log('warn',`DEV167 RESTORE BLOCKED: ${String(e)}; NO WRITE SENT`);return}
-    this.invalidateUndo();this.sceneWriteBusy=true;this.stopAllFaderHolds();this.publishHealth();const valid=()=>!this.stopping&&this.config===config&&this.cacheEpoch===epoch&&!!this.getConnectedSocket()&&!this.isSceneProtected(backup.destination)
-    try{await this.waitForSceneNetwork(valid);await protectedTransfer(host,backup.destination,backup.image!,m=>this.log('info',m),valid,()=>{},(d,image,id)=>this.backupBeforeWrite(host,d,image,id))}catch(e){this.productionStats().writeFailures++;this.log('error',`DEV167 RESTORE FAILED: ${String(e)}`);if(String(e).includes('WRITE MAY HAVE OCCURRED')){this.copySource=0;this.copyDestination=backup.destination;this.copyTargets=[backup.destination];this.batchVerified=[];this.batchFailed=backup.destination;this.copyFailureNoWrite=false;this.serviceMode='copy_failed';this.publishCopyStatus('failed',`RESTORE NOT VERIFIED Scene ${backup.destination}; inspect before recall`);this.publishServiceMode()}}finally{this.reflectSceneProtection();this.sceneWriteBusy=false;this.publishHealth();this.wakeReadScheduler()}
-  }
-  private selectionIdleTimer?:ReturnType<typeof setTimeout>
-  private clearSelectionIdle():void{if(this.selectionIdleTimer)clearTimeout(this.selectionIdleTimer);this.selectionIdleTimer=undefined}
-  private armSelectionIdle():void{
-    this.clearSelectionIdle();const mode=this.serviceMode;if(!['copy_source','copy_destination','store_select','fade_select','fade_duration','fade_custom'].includes(mode))return;
-    const seconds=normalizeSelectionTimeout(this.config.selectionTimeoutSeconds);this.selectionIdleTimer=setTimeout(()=>{this.selectionIdleTimer=undefined;if(this.sceneWriteBusy||this.stopping||this.serviceMode!==mode)return;this.cancelServiceWorkflow();this.log('info',`DEV167 ${mode} idle timeout after ${seconds}s; recall mode, NO WRITE SENT`)},seconds*1000);this.selectionIdleTimer.unref?.()
-  }
-
-  private copyStatus: 'idle' | 'running' | 'verified' | 'failed' = 'idle'
-  private copyResultTimer?: ReturnType<typeof setTimeout>
-  private copyResultGeneration = 0
-  private copySource = 0
-  private copyDestination = 0
-  private copyStage: 'reading'|'copying'|'verifying' = 'reading'
-  private copyProgress = 0
-  private copyFailureNoWrite = false
-  private copyProgressPublishedAt = 0
-  getCopyProgress() { return { stage:this.copyStage, percent:this.copyProgress, noWrite:this.copyFailureNoWrite } }
-  private publishCopyProgress(stage:typeof this.copyStage,percent:number):void {
-    const previousStage=this.copyStage,previous=this.copyProgress;
-    this.copyStage=stage;this.copyProgress=Math.max(previous,percent);
-    const now=Date.now();if(previousStage!==stage||this.copyProgress===100||(this.copyProgress!==previous&&now-this.copyProgressPublishedAt>=125)){this.copyProgressPublishedAt=now;this.checkFeedbacks('operation_progress')}
-  }
-  getStoreFailureNoWrite():boolean { return this.storeFailureNoWrite }
-  getCopyStatus(): { status: string; source: number; destination: number } {
-    return { status: this.copyStatus, source: this.copySource, destination: this.copyDestination }
-  }
-  private publishCopyStatus(status: 'idle' | 'running' | 'verified' | 'failed', message: string): void {
-    // DEV98: keep a successful result visible briefly, then restore the normal button.
-    // A newer operation cancels the older result timer; never reset a running copy.
-    this.copyResultGeneration++
-    const generation = this.copyResultGeneration
-    if (this.copyResultTimer) clearTimeout(this.copyResultTimer)
-    this.copyResultTimer = undefined
-    this.copyStatus = status
-    if(status==='running'){this.copyStage='reading';this.copyProgress=0;this.copyFailureNoWrite=false;this.copyProgressPublishedAt=0}
-    if(status==='verified')this.copyProgress=100
-    if (status === 'verified') {
-      this.copyResultTimer = setTimeout(() => {
-        if (this.stopping || generation !== this.copyResultGeneration || this.copyStatus !== 'verified') return
-        this.publishCopyStatus('idle', 'Ready to copy a scene')
-      }, 5000)
-    }
-    this.setVariableValues({
-      gld_copy_status: status,
-      gld_copy_source: this.copySource ? String(this.copySource) : 'none',
-      gld_copy_destination: this.copyDestination ? String(this.copyDestination) : 'none',
-      gld_copy_message: message,
-    })
-    this.checkFeedbacks('scene_copy_running', 'scene_copy_verified', 'scene_copy_failed', 'service_copy_running', 'service_copy_verified', 'service_copy_failed','operation_progress');this.publishHealth()
-  }
-  // DEV108: stored-scene control + full asynchronous Scene 0 response observation.
-  private liveProbeBusy = false
-  private previousLiveProbe?: { hash: string; bytes: number; at: number }
-  async diagnosticCaptureLiveScene(controlScene = 58): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
-      this.log('warn', 'DEV108 LIVE READ blocked: module stopping or scene operation in progress')
-      return
-    }
-    if (!this.config.host) {
-      this.log('error', 'DEV108 LIVE READ blocked: mixer host is not configured')
-      return
-    }
-    if (!Number.isInteger(controlScene) || controlScene < 0 || controlScene > 500) {
-      this.log('error', 'DEV108 choose control scene 1–500, or 0 to skip')
-      return
-    }
-    this.liveProbeBusy = true
-    this.log('info', 'DEV108 START: control stored-scene read followed by Scene 0 on SAME session; observe for 10 seconds after last frame, READ ONLY.')
-    try {
-      const result = await probeLiveSceneRead(this.config.host, message => this.log('info', message), controlScene === 0 ? undefined : controlScene)
-      this.log('info', `DEV108 CAPTURE COMPLETE: frames=${result.frames}; emptySceneFrames=${result.emptyFrames}; nonemptyChunkSizes=${result.chunks.join('+') || '(none)'}; bytes=${result.bytes}; fullCandidate=${result.hash ? 'YES' : 'NO'}`)
-      if (result.hash) {
-        const prior = this.previousLiveProbe
-        this.previousLiveProbe = { hash: result.hash, bytes: result.bytes, at: Date.now() }
-        if (prior) this.log('info', `DEV108 LIVE COMPARISON: ${prior.hash === result.hash ? 'UNCHANGED' : 'CHANGED'} (before=${prior.hash}, now=${result.hash})`)
-        else this.log('info', 'DEV108 FULL CANDIDATE: change a physical fader and EQ WITHOUT recalling or storing, then press again to compare')
-      }
-      this.log('info', 'DEV108 READ-ONLY FINISHED: no scene write issued; Store still disabled.')
-    } catch (error) {
-      this.log('warn', `DEV108 PROBE FAILED: ${error instanceof Error ? error.message : String(error)}; NO scene write sent.`)
-    } finally { this.liveProbeBusy = false }
-  }
-
-  /** DEV109: starts in background to avoid Companion's five-second button
-   * callback timeout. The isolated connection is disposed in the transport.
-   * Logs every stage; no Scene Store or Patch Manager scene writes.
-   */
-  async diagnosticEditorRegisteredLiveScene(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
-      this.log('warn', 'DEV109 BLOCKED: another scene operation or probe is running')
-      return
-    }
-    if (!this.config.host) {
-      this.log('error', 'DEV109 BLOCKED: no mixer host configured')
-      return
-    }
-    this.liveProbeBusy = true
-    this.log('info', 'DEV109 START: captured GLD Editor event declarations + read-only Scene 0 probe. No scene write.')
-    try {
-      const result = await probeEditorRegisteredLiveScene(this.config.host, message => this.log('info', message))
-      this.log('info', `DEV109 RESULT: frames=${result.frames} empty=${result.emptyFrames} chunks=${result.chunks.join('+') || '(none)'} bytes=${result.bytes} completeCandidate=${result.hash ? 'YES' : 'NO'}`)
-      if (result.hash) {
-        const prior = this.previousLiveProbe
-        this.previousLiveProbe = { hash: result.hash, bytes: result.bytes, at: Date.now() }
-        this.log('info', prior ? `DEV109 COMPARE: ${prior.hash === result.hash ? 'UNCHANGED' : 'CHANGED'} before=${prior.hash} after=${result.hash}` : 'DEV109 CANDIDATE: change a fader and EQ WITHOUT storing/recalling, then rerun for a live comparison')
-      } else {
-        this.log('warn', 'DEV109 EMPTY/INCOMPLETE: Editor event declarations did not establish a complete live state. STORE DISABLED.')
-      }
-    } catch (error) {
-      this.log('warn', `DEV109 FAILURE: ${error instanceof Error ? error.message : String(error)}; STORE DISABLED.`)
-    } finally { this.liveProbeBusy = false }
-  }
-
-  private sceneReadSession?:ReturnType<typeof protectedSceneReader>
-  private previousStoredSceneProbe?:{scene:number;hash:string}
-  /** DEV186: guarded stored scene backup. Never recalls or writes mixer data. */
-  async diagnosticCompareStoredScene(scene:number):Promise<void>{
-    if(!Number.isInteger(scene)||scene<1||scene>500||!this.canScheduleReads()||this.ahnetRunning||this.sceneWriteBusy||this.liveProbeBusy||this.serviceMode!=='recall'||Date.now()-this.productionStats().connectedAt<15000){this.log('warn','DEV188 saved scene read blocked: invalid scene, offline, protected, or active mixer work; no traffic');return}
-    const socket=this.getConnectedSocket(),config=this.config,epoch=this.cacheEpoch;
-    const valid=()=>!this.stopping&&this.config===config&&this.cacheEpoch===epoch&&this.getConnectedSocket()===socket&&this.serviceMode==='recall'&&!this.sceneWriteBusy&&!this.undoUntil;
-    const session=protectedSceneReader(config.host,m=>this.log('debug',m));this.sceneReadSession=session;this.liveProbeBusy=true;this.ahnetRunning=true;
-    this.log('info',`DEV186 SAVED SCENE READ START ${scene}; read only, may wait for protection cooldown`);
-    try{
-      const image=await session.read(scene,valid);if(!valid())return;
-      if(!image){this.log('info',`DEV186 Scene ${scene} is blank; no backup or write`);return}
-      const hash=sceneFingerprint(image);const prior=this.previousStoredSceneProbe;
-      // Save locally only after the transport has closed and the full image is validated.
-      try{const id=saveSceneBackup(config.host,scene,image);this.log('info',`DEV186 SCENE BACKUP OK scene=${scene} id=${id} fingerprint=${hash} ${prior?.scene===scene?(prior.hash===hash?'UNCHANGED':'CHANGED'):'FIRST READ'}; no mixer writes`);this.previousStoredSceneProbe={scene,hash}}
-      catch(e){this.log('warn','DEV186 local backup failed: '+String(e)+'; no mixer writes; no retry')}
-    }catch(e){if(valid()){this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.log('warn','DEV186 saved scene read failed: '+String(e)+'; AH-Net paused; no retry or writes')}}
-    finally{session.close();if(this.sceneReadSession===session){this.sceneReadSession=undefined;this.liveProbeBusy=false;this.ahnetRunning=false;this.wakeReadScheduler()}}
-  }
-
-  /** DEV111: independently test known-good Scene 56 (previously captured in
-   * physical Copy verification) and requested Scene 58, with new PatchLink
-   * connections, using the identical read protocol. Absolutely read-only.
-   * This catches individual failures so neither result masks the other.
-   */
-  async diagnosticSceneReadPair(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
-      this.log('warn', 'DEV111 BLOCKED: scene operation or another diagnostic is active')
-      return
-    }
-    if (!this.config.host) {
-      this.log('warn', 'DEV111 BLOCKED: mixer host is not configured')
-      return
-    }
-    this.liveProbeBusy = true
-    this.log('info', 'DEV111 START: READ-ONLY comparison, Scene 56 (previously successful) then Scene 58 (requested); fresh Patch Manager connection for EACH.')
-    const results: { scene: number; status: string; fingerprint?: string }[] = []
-    try {
-      for (const scene of [56, 58]) {
-        if (this.stopping) break
-        this.log('info', `DEV111 BEGIN SCENE ${scene}: establishing independent AH-Net connection`)
-        try {
-          const result = await readStoredSceneDiagnostic(this.config.host, scene, message => this.log('info', message))
-          results.push({ scene, status: 'VERIFIED', fingerprint: result.hash })
-          this.log('info', `DEV111 SCENE ${scene} VERIFIED: ${result.bytes} content bytes hash=${result.hash}`)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          results.push({ scene, status: 'FAILED' })
-          this.log('warn', `DEV111 SCENE ${scene} FAILED: ${message}`)
-        }
-        // Allow console-side Patch Manager registration to settle before a
-        // separate new session. No retry storm and no concurrent probe.
-        await new Promise(resolve => setTimeout(resolve, 750))
-      }
-      const a = results.find(r => r.scene === 56)
-      const b = results.find(r => r.scene === 58)
-      this.log('info', `DEV111 RESULT: Scene56=${a?.status ?? 'SKIPPED'} Scene58=${b?.status ?? 'SKIPPED'}; ${a?.status === 'VERIFIED' && b?.status === 'FAILED' ? 'Scene-specific read failure: investigate whether Scene 58 is available in stored patch data' : a?.status === 'FAILED' && b?.status === 'FAILED' ? 'Both reads failed: investigate AH-Net session/transport or console-side Patch Manager state' : a?.status === 'VERIFIED' && b?.status === 'VERIFIED' ? 'Both stored scenes readable: next isolate the Scene 0 live path' : 'Mixed result, inspect per-scene transport logs'}. No writes were sent.`)
-    } finally { this.liveProbeBusy = false }
-  }
-
-  /** DEV112: explain why a saved Scene 58 transfer stops after its first
-   * 320-byte frame by observing raw TCP receive buffer at the moment of
-   * timeout. Purely read-only; uses unchanged Copy Scene transport.
-   */
-  async diagnosticSceneTransferTransport(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
-      this.log('warn', 'DEV112 BLOCKED: scene operation or another diagnostic is active')
-      return
-    }
-    if (!this.config.host) {
-      this.log('warn', 'DEV112 BLOCKED: mixer host not configured')
-      return
-    }
-    this.liveProbeBusy = true
-    this.log('info', 'DEV112 START: diagnose raw TCP transfer for saved Scene 58; NO scene writes, mixer writes, recalls, or parameter changes.')
-    try {
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        if (this.stopping) break
-        this.log('info', `DEV112 ATTEMPT ${attempt}/2: fresh AH-Net session, same working Copy Scene read procedure`)
-        try {
-          const result = await readStoredSceneDiagnostic(this.config.host, 58, message => this.log('info', message))
-          this.log('info', `DEV112 RESULT: VERIFIED full Scene 58 ${result.bytes} bytes hash=${result.hash}; NO writes`)
-          return
-        } catch (error) {
-          this.log('warn', `DEV112 ATTEMPT ${attempt}/2 FAILED: ${error instanceof Error ? error.message : String(error)}; no writes`)
-          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500))
-        }
-      }
-      this.log('warn', 'DEV112 RESULT: NO COMPLETE SCENE READ. Compare DEV112 TRANSPORT AT FAILURE lines: PARTIAL_FRAME suggests interrupted large transfer; NO_PENDING_BYTES suggests console did not send the next frame. No writes.')
-    } finally { this.liveProbeBusy = false }
-  }
-
-  /** DEV113: validate the corrected per-connection AH-Net session tag parser,
-   * then compare two stored scenes on independent, read-only sessions.
-   * Header contents are logged so that a 320-byte zero header can be distinguished
-   * from a valid stored scene with a full patch payload.
-   */
-  async diagnosticDynamicTagAndSceneContents(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
-      this.log('warn', 'DEV113 BLOCKED: scene operation or another diagnostic is active')
-      return
-    }
-    if (!this.config.host) {
-      this.log('warn', 'DEV113 BLOCKED: mixer host not configured')
-      return
-    }
-    this.liveProbeBusy = true
-    this.log('info', 'DEV113 START: corrected AH-Net dynamic receive tags; comparing saved Scenes 56 and 58 separately. READ ONLY; no writes.')
-    const results: { scene: number; status: string }[] = []
-    try {
-      for (const scene of [56, 58]) {
-        if (this.stopping) break
-        this.log('info', `DEV113 TEST SCENE ${scene}: opening fresh Patch Manager session; outgoing request format unchanged`)
-        try {
-          const result = await readStoredSceneDiagnostic(this.config.host, scene, message => this.log('info', message))
-          results.push({ scene, status: 'VERIFIED' })
-          this.log('info', `DEV113 SCENE ${scene} VERIFIED: complete ${result.chunks.join('+')} bytes fingerprint=${result.hash}`)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          results.push({ scene, status: 'FAILED' })
-          this.log('warn', `DEV113 SCENE ${scene} FAILED: ${message}; see DEV113 SCENE HEADER and DEV113 TRANSPORT AT FAILURE`)
-        }
-        if (!this.stopping) await new Promise(resolve => setTimeout(resolve, 800))
-      }
-      const a = results.find(r => r.scene === 56)
-      const b = results.find(r => r.scene === 58)
-      this.log('info', `DEV113 RESULT: Scene56=${a?.status ?? 'SKIPPED'} Scene58=${b?.status ?? 'SKIPPED'}; examine header nonZero counts and receive tags for cause. Read-only. Store remains disabled.`)
-    } catch (error) {
-      this.log('warn', `DEV113 ERROR: ${error instanceof Error ? error.message : String(error)}; no writes`)
-    } finally { this.liveProbeBusy = false }
-  }
-
-  /** DEV114: read known-good saved Scene 56, then try Scene 0 using the
-   * SAME working Patch Manager AH-Net session. Detached from action callback
-   * to avoid Companion's five-second action timeout. No writes anywhere. */
-  async diagnosticVerifiedControlThenLive(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
-      this.log('warn', 'DEV114 BLOCKED: scene operation or another diagnostic active')
-      return
-    }
-    if (!this.config.host) {
-      this.log('warn', 'DEV114 BLOCKED: mixer host not configured')
-      return
-    }
-    this.liveProbeBusy = true
-    this.log('info', 'DEV114 START: first verify full saved Scene 56 payload, then read candidate LIVE Scene 0 on SAME socket. READ ONLY.')
-    try {
-      const result = await probeLiveAfterVerifiedStoredScene(this.config.host, message => this.log('info', message))
-      if (result.hash) {
-        const prior = this.previousLiveProbe
-        this.previousLiveProbe = { hash: result.hash, bytes: result.bytes, at: Date.now() }
-        this.log('info', prior ? `DEV114 LIVE COMPARE: ${prior.hash === result.hash ? 'UNCHANGED' : 'CHANGED'} prior=${prior.hash} current=${result.hash}; complete-state verification STILL required` : 'DEV114 LIVE CANDIDATE: change a physical fader and EQ without storing or recalling, then run again to compare')
-      } else {
-        this.log('warn', 'DEV114 LIVE UNAVAILABLE: a fully successful Scene 56 read on the SAME connection did not yield a complete Scene 0 response; do not enable Store.')
-      }
-    } catch (error) {
-      this.log('warn', `DEV114 FAILED: ${error instanceof Error ? error.message : String(error)}; no writes.`)
-    } finally { this.liveProbeBusy = false }
-  }
-
-  private dev116Previous?: { scene: number; host: string; records: SceneRecord[] }
-  async diagnosticSceneRecordAudit(scene: number): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy || !this.config.host) {
-      this.log('warn', 'DEV116 BLOCKED: mixer not configured or scene operation active'); return
-    }
-    this.liveProbeBusy = true
-    try {
-      const host = this.config.host
-      const result = await auditSavedSceneRecords(host, scene, m => this.log('info', m))
-      const previous = this.dev116Previous
-      if (previous?.scene === scene && previous.host === host) {
-        try {
-          const changes = compareSceneRecords(previous.records, result.records)
-          this.log('info', `DEV116 COMPARE: changedRecords=${changes.length}; changedBytes=${changes.reduce((sum, r) => sum + r.changedOffsets.length, 0)}`)
-          for (const change of changes.slice(0, 30)) this.log('info', `DEV116 CHANGE: ${change.name} offsetsWithinBody=${change.changedOffsets.slice(0, 40).join(',')} total=${change.changedOffsets.length}`)
-        } catch (e) { this.log('warn', `DEV116 COMPARE: ${e instanceof Error ? e.message : String(e)}`) }
-      }
-      this.dev116Previous = { scene, host, records: result.records }
-      this.log('info', 'DEV116 RESULT: PARSED_AND_ROUNDTRIPPED; saved scene only, Store disabled; NO writes')
-    } catch (e) { this.log('warn', `DEV116 RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`) }
-    finally { this.liveProbeBusy = false }
-  }
-
-  async diagnosticCh38Reconstruct(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy || this.ahnetRunning || this.ahnetLocked || !this.config.host || !this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
-      this.log('warn', 'DEV117 BLOCKED: mixer unavailable, read disabled, or another operation active'); return
-    }
-    this.liveProbeBusy = true; this.ahnetRunning = true
-    const host = this.config.host, epoch = this.cacheEpoch
-    try {
-      const saved = await auditSavedSceneRecords(host, 58, m => this.log('info', m))
-      let raw: number | undefined
-      await readRawSnapshot(host, [38], (ch, value) => { if (ch === 38) raw = value }, m => this.log('debug', m))
-      if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || raw === undefined) throw new Error('Read invalidated or no fresh CH38 response')
-      const hex = (v: number) => v.toString(16).padStart(4, '0').toUpperCase()
-      this.log('info', `DEV117 LIVE CH38 raw=0x${hex(raw)}; saved scene fingerprint=${saved.hash}`)
-      const r = reconstructCh38Candidate(saved.records, raw)
-      this.log('info', `DEV117 FIELDS: Input Mixer saved=${hex(r.before[0])} candidate=${hex(r.candidate[0])}; AutoMicMixer saved=${hex(r.before[1])} candidate=${hex(r.candidate[1])}`)
-      this.log('info', `DEV117 RESULT: ${r.matches ? 'FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED'} changedRecords=${r.changes.length} changedBytes=${r.changes.reduce((n,c) => n+c.changedOffsets.length,0)} bytes=${r.content.length}; candidate only; NO writes or cache updates`)
-    } catch (e) { this.log('warn', `DEV117 RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`) }
-    finally { this.ahnetRunning = false; this.liveProbeBusy = false }
-  }
-
-  async diagnosticAllInputFaders(): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy || this.ahnetRunning || this.ahnetLocked || !this.config.host || !this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
-      this.log('warn', 'DEV118 BLOCKED: mixer unavailable, read disabled, or another operation active'); return
-    }
-    this.liveProbeBusy = true; this.ahnetRunning = true
-    const host = this.config.host, epoch = this.cacheEpoch
-    try {
-      const saved = await auditSavedSceneRecords(host, 58, m => this.log('info', m))
-      const raw = new Map<number, number>()
-      await readRawSnapshot(host, Array.from({length: 48}, (_, i) => i + 1), (ch, value) => { raw.set(ch, value) }, m => this.log('debug', m))
-      if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || raw.size !== 48) throw new Error('Read invalidated or incomplete fresh input snapshot')
-      const hex = (v: number) => v.toString(16).padStart(4, '0').toUpperCase()
-      const r = reconstructInputFadersCandidate(saved.records, raw)
-      for (const f of r.fields) this.log('info', `DEV118 CH${f.ch} raw=${hex(f.raw)} Input Mixer=${hex(f.before[0])}->${hex(f.candidate[0])} AutoMicMixer=${hex(f.before[1])}->${hex(f.candidate[1])} ${f.matches ? 'MATCH' : 'DIFF'}`)
-      this.log('info', `DEV118 RESULT: ${r.matches ? 'ALL_FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED'} matched=${r.fields.filter(f => f.matches).length}/48 changedChannels=${r.fields.filter(f => !f.matches).map(f => f.ch).join(',') || 'none'} changedRecords=${r.changes.length} changedBytes=${r.changes.reduce((n,c) => n+c.changedOffsets.length,0)} bytes=${r.content.length} saved=${saved.hash}; candidate only; NO writes or cache updates`)
-    } catch (e) { this.log('warn', `DEV118 RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`) }
-    finally { this.ahnetRunning = false; this.liveProbeBusy = false }
-  }
-
-  async diagnosticAllInputState(extended = false): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy || this.ahnetRunning || this.ahnetLocked || !this.config.host || !this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
-      this.log('warn', 'DEV121 BLOCKED: mixer unavailable, read disabled, or another operation active'); return
-    }
-    this.liveProbeBusy = true; this.ahnetRunning = true
-    const host = this.config.host, epoch = this.cacheEpoch
-    try {
-      const saved = await auditSavedSceneRecords(host, 58, m => this.log('info', m))
-      const raw = new Map<number, number>()
-      const valid = () => !this.stopping && this.config.host === host && this.cacheEpoch === epoch
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        if (!valid()) throw new Error('Diagnostic invalidated before registration')
-        raw.clear()
-        try {
-          await readRawSnapshot(host, Array.from({length: 48}, (_, i) => i + 1), (ch, value) => { raw.set(ch, value) }, m => this.log(/REGISTRATION FRAME|REGISTRATION TAG|REGISTRATION REJECTED|REGISTRATION STATE|SNAPSHOT FAILURE/.test(m) ? 'info' : 'debug', m))
-          this.log('info', `DEV121 registration/read succeeded attempt=${attempt}/3`)
-          break
-        } catch (e) {
-          const message = e instanceof Error ? e.message : String(e)
-          if (attempt === 3 || !valid() || !message.startsWith('AH-Net first registration: First registration mismatch:')) throw e
-          closeReadbackSession()
-          this.log('warn', `DEV121 registration rejected attempt=${attempt}/3; fresh session retry in ${attempt * 1500}ms: ${message}`)
-          await new Promise<void>(resolve => setTimeout(resolve, attempt * 1500))
-        }
-      }
-      if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || raw.size !== 48) throw new Error('Read invalidated or incomplete fresh input snapshot')
-      const mutes = new Map<number, boolean>()
-      await readMuteStates(host, (kind,index,muted) => { if (kind === 'input') mutes.set(index,muted) }, m => this.log('debug',m), this.config.mainMixIndex ?? 0, this.config.subMixIndex ?? 0)
-      if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || mutes.size !== 48) throw new Error('Read invalidated or incomplete fresh mute snapshot')
-      const hex = (v: number) => v.toString(16).padStart(4, '0').toUpperCase()
-      const r = reconstructInputStateCandidate(saved.records, raw, mutes)
-      for (const f of r.fields) this.log('info', `DEV121 CH${f.ch} raw=${hex(f.raw)} Input Mixer=${hex(f.before[0])}->${hex(f.candidate[0])} AutoMicMixer=${hex(f.before[1])}->${hex(f.candidate[1])} ${f.matches ? 'MATCH' : 'DIFF'}`)
-      for (const f of r.muteFields) this.log('info', `DEV121 MUTE CH${f.ch} ${f.before}->${f.candidate} ${f.matches ? 'MATCH' : 'DIFF'}`)
-      this.log('info', `DEV121 RESULT: ${r.matches ? 'ALL_FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED'} muteMatched=${r.muteFields.filter(f=>f.matches).length}/48 faderMatched=${r.fields.filter(f => f.matches).length}/48 changedMuteChannels=${r.muteFields.filter(f=>!f.matches).map(f=>f.ch).join(',') || 'none'} changedChannels=${r.fields.filter(f => !f.matches).map(f => f.ch).join(',') || 'none'} changedRecords=${r.changes.length} changedBytes=${r.changes.reduce((n,c) => n+c.changedOffsets.length,0)} bytes=${r.content.length} saved=${saved.hash}; candidate only; NO writes or cache updates`)
-      if (extended) {
-        const values = new Map<string,Map<number,number>>()
-        for (const object of stripObjects()) {
-          if (!valid()) throw new Error('DEV122 diagnostic invalidated')
-          try { values.set(object.name,await readStripObject(host,object.name,object.fields,m=>this.log('info',m))) }
-          catch(e){this.log('warn',`DEV122 OBJECT UNAVAILABLE ${object.name}: ${String(e)}`)}
-        }
-        if (!valid()) throw new Error('DEV122 diagnostic invalidated after reads')
-        for (const object of stripObjects()) { const rec=saved.records.find(r=>r.name===object.name); if(rec)this.log('info',`DEV122 SAVED RECORD ${object.name} bytes=${rec.body.length} hex=${rec.body.toString('hex')}`) }
-        const extra = reconstructStripCandidates(parseSceneRecords(r.content),values)
-        for(const f of extra.fields)this.log('info',`DEV122 FIELD ${f.label} parameter=0x${hex(f.parameter)} offset=${f.offset} raw=${f.raw===undefined?'?':hex(f.raw)} saved=${f.before===undefined?'?':hex(f.before)} candidate=${f.candidate===undefined?'?':hex(f.candidate)} ${f.error?'UNKNOWN '+f.error:f.matches?'MATCH':'DIFF'}${f.width===1?' provisional mute mapping':''}`)
-        for(const object of stripObjects()){const fs=extra.fields.filter(f=>f.object===object.name);this.log('info',`DEV122 COVERAGE ${object.name}: read=${fs.filter(f=>f.raw!==undefined).length}/${fs.length} matched=${fs.filter(f=>f.matches).length}/${fs.length} unknown=${fs.filter(f=>f.error).length}`)}
-        this.log('info',`DEV122 RESULT: ${extra.complete?(extra.matches&&r.matches?'ALL_CANDIDATE_FIELDS_MATCH_SAVED':'CANDIDATE_DIFFERS_FROM_SAVED'):'INCOMPLETE_CANDIDATE'} inputs=${r.matches?'MATCH':'DIFF'} extraFields=${extra.fields.length} unknown=${extra.fields.filter(f=>f.error).length} changedBytes=${compareSceneRecords(saved.records,parseSceneRecords(extra.content)).reduce((n,c)=>n+c.changedOffsets.length,0)}; candidate only; layout gaps remain; NO writes or cache updates`)
-      }
-    } catch (e) { this.log('warn', `${extended?'DEV122':'DEV121'} RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`) }
-    finally { this.ahnetRunning = false; this.liveProbeBusy = false }
-  }
-
-  /** DEV125: bounded targeted processing audit. No mixer writes, no cache promotion. */
-  async diagnosticProcessing(selection: string): Promise<void> {
-    if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy || this.ahnetRunning || this.ahnetLocked || !this.config.host || !this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) { this.log('warn','DEV125 BLOCKED: mixer unavailable, read disabled, or another operation active'); return }
-    const channels=[...new Set(selection.split(',').map(x=>Number(x.trim())))];
-    if(!channels.length || channels.length>4 || channels.some(x=>!Number.isInteger(x)||x<1||x>48)){this.log('warn','DEV125 BLOCKED: specify 1–4 input numbers separated by commas');return}
-    this.liveProbeBusy=true;this.ahnetRunning=true;const host=this.config.host,epoch=this.cacheEpoch;
-    const valid=()=>!this.stopping&&this.config.host===host&&this.cacheEpoch===epoch;
-    try {
-      const saved=await auditSavedSceneRecords(host,58,m=>this.log('info',m)); const objects=processingObjects(channels),values=new Map<string,Map<number,Buffer>>();
-      this.log('info',`DEV125 START channels=${channels.join(',')} objects=${objects.length} saved=${saved.hash}; keep mixer unchanged until complete`);
-      const session=createProcessingSession(host,m=>this.log('info',m));
-      const recovery=await (async()=>{try{return await readProcessingWithRecovery(objects,(object,fields)=>session.read(object.name,fields),valid,m=>this.log('info',m))}finally{session.close();this.log('info',`DEV125 TRANSPORT TOTAL ${session.connections}`)}})();
-      for(const [name,fields] of recovery.values)values.set(name,fields);
-      this.log('info',`DEV125 RECOVERY attempts=${recovery.attempts} retries=${recovery.retries} incompleteObjects=${recovery.incomplete} halted=${recovery.halted}`);
-      if(!valid())throw new Error('Diagnostic invalidated after reads');
-      const a=auditProcessing(saved.records,objects,values);
-      for(const o of objects){const rec=saved.records.find(r=>r.name===o.name);if(rec)this.log('info',`DEV125 SAVED ${o.name} hex=${rec.body.toString('hex')}`)}
-      for(const f of a.fields)this.log('info',`DEV125 FIELD ${f.name} param=0x${f.parameter.toString(16)} offset=${f.offset} raw=${f.raw??'?'} saved=${f.before??'?'} candidate=${f.candidate??'?'} ${f.status}${f.error?' '+f.error:''}`);
-      for(const family of new Set(objects.map(o=>o.family))){const fs=a.fields.filter(f=>f.family===family);this.log('info',`DEV125 COVERAGE ${family} match=${fs.filter(f=>f.status==='MATCH').length} diff=${fs.filter(f=>f.status==='DIFF').length} observed=${fs.filter(f=>f.status==='OBSERVED').length} unknown=${fs.filter(f=>f.status==='UNKNOWN').length}`)}
-      const counts={match:a.fields.filter(f=>f.status==='MATCH').length,diff:a.fields.filter(f=>f.status==='DIFF').length,observed:a.fields.filter(f=>f.status==='OBSERVED').length,unknown:a.fields.filter(f=>f.status==='UNKNOWN').length};
-      const bytes=[...a.covered.values()].reduce((n,s)=>n+s.size,0);this.log('info',`DEV125 RESULT: ${counts.unknown?'INCOMPLETE':counts.diff?'CANDIDATE_DIFFERS_FROM_SAVED':'MAPPED_FIELDS_MATCH_SAVED'} ${JSON.stringify(counts)} coveredRecordBodyBytes=${bytes}/${a.bodyBytes} records=${a.covered.size}/${saved.records.length} changedBytes=${a.changes.reduce((n,c)=>n+c.changedOffsets.length,0)}; processing only, not whole scene; NO writes or cache updates`)
-    } catch(e){this.log('warn',`DEV125 RESULT: INCOMPLETE ${String(e)}; NO writes`)}finally{this.ahnetRunning=false;this.liveProbeBusy=false}
-  }
-
-  async diagnosticPreviousStore59():Promise<void>{
-    if(this.stopping||this.sceneWriteBusy||this.liveProbeBusy||this.ahnetRunning||this.ahnetLocked||!this.config.host||!this.config.enableExperimentalRead||!this.config.confirmExperimentalRead){this.log('warn','DEV133 BLOCKED: mixer unavailable or another operation active');return}
-    this.liveProbeBusy=true;this.ahnetRunning=true;const host=this.config.host,epoch=this.cacheEpoch;
-    try{await inspectPreviousStore59(host,()=>!this.stopping&&this.config.host===host&&this.cacheEpoch===epoch,m=>this.log('info',m))}catch(e){this.log('warn',`DEV133 PREVIOUS STORE INCOMPLETE ${String(e)}; NO writes`)}finally{this.ahnetRunning=false;this.liveProbeBusy=false}
-  }
-
-  /** DEV131: combined mapped-state audit over one shared read transport. */
-  async diagnosticPersistentProbe(): Promise<void> {
-    this.log('info','DEV152 persistent-session experiment archived; LIVE TEST is disabled. Normal Store, Copy and Sync unchanged.')
-  }
-
-  /** Read-only evidence for previously ambiguous routing fields. Never used by Store. */
-  async diagnosticRoutingEvidence(baseline:number, oracle:number, channelText:string):Promise<void>{
-    if(this.stopping||this.sceneWriteBusy||this.liveProbeBusy||this.ahnetRunning||this.ahnetLocked||!this.config.host||!this.config.enableExperimentalRead||!this.config.confirmExperimentalRead){this.log('warn','DEV158 ROUTING BLOCKED: unavailable or busy');return}
-    this.liveProbeBusy=true;this.ahnetRunning=true;const host=this.config.host,epoch=this.cacheEpoch;
-    const valid=()=>!this.stopping&&this.config.host===host&&this.cacheEpoch===epoch;
-    try{
-      const channels=parseEvidenceChannels(channelText);if(!Number.isInteger(baseline)||baseline<1||baseline>500||!Number.isInteger(oracle)||oracle<0||oracle>500||oracle===baseline)throw new Error('Invalid baseline or Editor scene');
-      const log=(m:string)=>this.log('info',m);
-      const saved=await readEvidenceScene(`baseline=${baseline}`,()=>auditSavedSceneRecords(host,baseline,log),valid,log);
-      const reference=oracle?await readEvidenceScene(`reference=${oracle}`,()=>auditSavedSceneRecords(host,oracle,log),valid,log):saved;
-      const fields=routingEvidenceFields(channels),session=createProcessingSession(host,log,undefined,8,false,false,false,true);let values=new Map<number,Buffer>();
-      try{const result=await collectEvidence(fields,pending=>session.read('Input Mixer',pending),valid,log);values=result.values;}finally{session.close()}
-      const report=routingEvidenceReport(saved.records,reference.records,channels,values);
-      for(const row of report.rows)this.log('info',`DEV158 ROUTING CHANNEL ${JSON.stringify(row)}`);
-      // Log full before/after bodies only for changed, relevant records. No assumptions about opaque bytes.
-      if(oracle){for(const r of saved.records){const after=reference.records.find(x=>x.name===r.name);if(!after||r.body.equals(after.body))continue;if(/^(Input Mixer|AutoMicMixer|DCA Levels|Mix Mixer|FX Return Mixer|Graphic EQ|Compressor|Gate|.*Strip Assignment)/.test(r.name))this.log('info',`DEV158 RECORD DELTA ${JSON.stringify({name:r.name,before:r.body.toString('hex'),editor:after.body.toString('hex')})}`)}}
-      this.log('info',`DEV158 ROUTING RESULT ${report.missing?'INCOMPLETE':'COMPLETE'} baseline=${baseline} oracle=${oracle} channels=${channels.join(',')} received=${report.received}/${report.requested}; NO writes or cache updates`);
-    }catch(e){this.log('warn',`DEV158 ROUTING INCOMPLETE ${String(e)}; NO writes`)}finally{this.liveProbeBusy=false;this.ahnetRunning=false}
-  }
-
-  async diagnosticFullSnapshot(oracleScene=0, storeConfirmed=false, baseline=58, standalone?:{destination:number;confirmation:string;allowSame?:boolean;onNoChanges?:()=>void;stage?:(phase:'storing'|'verifying')=>void;batch?:{targets:readonly number[];callbacks:StoreBatchCallbacks}}): Promise<boolean> {
-    if(!standalone||oracleScene||storeConfirmed){this.log('warn','DEV188 legacy full audit/experimental Store disabled; use protected production Store');return false}
-    const batch=standalone.batch,targets=batch?.targets??[standalone.destination];
-    if(!this.copyAllowed()||!this.config.enableServicePartialStore||this.sceneWriteBusy||(!batch&&this.serviceMode!=='recall')){this.log('warn','DEV188 STORE BLOCKED: offline, protected, busy or Store disabled; NO WRITE SENT');return false}
-    if(!validateStandaloneDestination(baseline,standalone.destination,standalone.confirmation,standalone.allowSame)){this.log('warn','DEV188 STORE BLOCKED: invalid destination or missing confirmation');return false}
-    try{this.requireWritableScenes([...targets])}catch(e){this.log('warn',String(e));return false}
-    const host=this.config.host,config=this.config,epoch=this.cacheEpoch,socket=this.getConnectedSocket();
-    this.sceneWriteBusy=true;this.stopAllFaderHolds();this.beginUndoWrite('store');let undoOk=false,started=false;
-    if(!batch){this.storeMovementRevision=0;this.serviceMode='store_running';this.storeActive=targets[0];this.storeDestination=targets[0];this.publishStorePhase('reading');this.publishServiceMode()}
-    const connectionValid=()=>!this.stopping&&this.config===config&&this.cacheEpoch===epoch&&!!socket&&this.getConnectedSocket()===socket&&targets.every(d=>!this.isSceneProtected(d));
-    const guard=createStoreMovementGuard(true,()=>this.storeMovementRevision??0,connectionValid);const valid=guard.valid;
-    try{
-      await this.waitForSceneNetwork(valid);
-      if(this.persistentLive()&&(this.unverifiedTargets.size||this.stripPending().size||this.muteWriteAt.size))throw new Error('NO WRITE SENT: pending mixer command not yet observed; allow feedback to settle');
-      let pct=-1;
-      await protectedStore(host,targets,Number(config.blankStoreTemplate??0),valid,m=>this.log(/(?: RX bytes=| TX bytes=)/.test(m)?'debug':'info',m),{
-        active:d=>{this.storeActive=d;batch?.callbacks.active(d)},
-        progress:(done,total)=>{const next=Math.floor(done*100/total);if(next!==pct){pct=next;this.publishStoreProgress(next)}},
-        captured:()=>{guard.beginUpload();batch?.callbacks.captured()},
-        stage:p=>{if(p==='storing')started=true;if(batch)batch.callbacks.stage(p);else{standalone.stage?.(p);this.publishStorePhase(p)}},
-        verified:(d,wrote)=>{if(batch)batch.callbacks.verified(d,wrote);else if(!wrote)standalone.onNoChanges?.()},
-      },(d,image,id)=>this.backupBeforeWrite(host,d,image,id),batch||baseline===standalone.destination?undefined:baseline);
-      undoOk=true;this.log('info',`DEV188 STORE VERIFIED ${targets.join(', ')}; partial mapped Store; no recall`);return true;
-    }catch(e){this.reflectSceneProtection();this.log('warn',`DEV188 STORE STOPPED: ${String(e)}${guard.movementInvalidated()?'; mixer moved during capture':''}`);return false}
-    finally{this.sceneWriteBusy=false;this.finishUndoWrite(undoOk);if(!batch){this.storeFailureNoWrite=!started;this.serviceMode=undoOk?'recall':'store_failed';this.publishStorePhase(undoOk?'stored':'failed');this.publishServiceMode()}this.wakeReadScheduler()}
-  }
-
-  // DEV105: passive observation on the EXISTING MIDI-over-TCP socket.
-  // This is NOT AH-Net and cannot reveal an undocumented AH-Net Store opcode.
-  private storeWatchTimer?: ReturnType<typeof setTimeout>
-  private storeWatchStart = 0
-  private storeWatchBytes = 0
-  private storeWatchChunks = 0
-  private storeWatchSamples = 0
-  private storeWatchUnique = new Set<string>()
-  async diagnosticWatchPhysicalStore(scene: number): Promise<void> {
-    if (this.stopping || this.storeWatchTimer) {
-      this.log('warn', 'DEV105 WATCH unavailable: module stopping or observer already running')
-      return
-    }
-    if (!Number.isInteger(scene) || scene < 1 || scene > 500) {
-      this.log('warn', 'DEV105 WATCH: choose a disposable scene number 1–500')
-      return
-    }
-    const socket = this.getConnectedSocket()
-    if (!socket) {
-      this.log('warn', 'DEV105 WATCH: persistent MIDI connection unavailable; no observation started')
-      return
-    }
-    this.storeWatchStart = Date.now()
-    this.storeWatchBytes = 0
-    this.storeWatchChunks = 0
-    this.storeWatchSamples = 0
-    this.storeWatchUnique.clear()
-    this.log('info', `DEV105 OBSERVING Scene ${scene}: using EXISTING MIDI-over-TCP connection for 30 seconds. Press physical STORE now. No commands sent by observer. NOTE: this does not observe AH-Net.`)
-    this.storeWatchTimer = setTimeout(() => this.finishStoreWatch('30-second window completed'), 30000)
-  }
-  private observeStoreMidi(data: Buffer): void {
-    if (!this.storeWatchTimer || this.stopping) return
-    this.storeWatchChunks++
-    this.storeWatchBytes += data.length
-    const prefix = data.subarray(0, Math.min(48, data.length)).toString('hex').toUpperCase()
-    const signature = `${data.length}:${prefix}`
-    if (!this.storeWatchUnique.has(signature)) {
-      this.storeWatchUnique.add(signature)
-      if (this.storeWatchSamples < 35) {
-        this.storeWatchSamples++
-        this.log('info', `DEV105 MIDI RX sample ${this.storeWatchSamples}: elapsed=${Date.now()-this.storeWatchStart}ms bytes=${data.length} hexPrefix=${prefix}${data.length>48?' (truncated)':''}`)
-      }
-    }
-  }
-  private finishStoreWatch(reason: string): void {
-    if (!this.storeWatchTimer) return
-    clearTimeout(this.storeWatchTimer)
-    this.storeWatchTimer = undefined
-    this.log('info', `DEV105 OBSERVATION COMPLETE (${reason}): ${this.storeWatchChunks} TCP chunks, ${this.storeWatchBytes} bytes, ${this.storeWatchUnique.size} distinct chunk signatures. MIDI only; absence of Store-specific data is inconclusive. No commands sent by observer.`)
-  }
-
-  async sceneWrite(operation: 'store' | 'copy', destination: number, source: number | undefined, confirmed: boolean): Promise<void> {
-    if(operation==='store'){if(!confirmed){this.log('warn','DEV188 Store requires overwrite confirmation');return}await this.diagnosticFullSnapshot(0,false,destination,{destination,confirmation:`OVERWRITE ${destination} PARTIAL`,allowSame:true});return}
-    if(!this.copyAllowed()){this.log('warn','DEV188 Copy unavailable: AH-Net disabled, offline, protected or unresolved prior write; no traffic');return}
-
-    if (this.sceneWriteBusy || this.stopping || this.serviceMode!=='recall') {
-      this.log('warn', 'Scene copy rejected: another scene copy or shutdown is in progress')
-      return
-    }
-    this.batchVerified=[];this.copyTargets=[];this.batchFailed=0;
-    this.copyFailureNoWrite=true
-    this.copySource = source ?? 0
-    this.copyDestination = destination
-    if (!Number.isInteger(source) || source! < 1 || source! > 500 || !Number.isInteger(destination) || destination < 1 || destination > 500) {
-      this.publishCopyStatus('failed', 'Invalid scene number (use 1–500)')
-      this.log('error', 'Copy requires valid source and destination scene numbers 1–500')
-      return
-    }
-    if (source === destination) {
-      this.publishCopyStatus('failed', 'Source and destination must differ')
-      this.log('error', 'Copy rejected: source and destination are identical')
-      return
-    }
-    if (!confirmed) {
-      this.publishCopyStatus('failed', 'Overwrite not authorized')
-      this.log('warn', 'Copy refused: destination overwrite acknowledgement required')
-      return
-    }
-    if(this.isSceneProtected(destination)){this.publishCopyStatus('failed','Protected destination — no write sent');this.log('warn','DEV167 Copy blocked: protected destination or invalid protection list');return}
-    if(this.ahnetLocked){this.publishCopyStatus('failed','AH-Net paused — no write sent');return}
-    if (!this.getConnectedSocket()) { this.publishCopyStatus('failed', 'Mixer offline — no write sent'); return }
-    const host=this.config.host, epoch=this.cacheEpoch,config=this.config
-    const socket=this.getConnectedSocket();const valid=()=>!this.stopping&&this.config===config&&this.config.host===host&&this.cacheEpoch===epoch&&!!socket&&this.getConnectedSocket()===socket&&!this.isSceneProtected(destination)
-    this.sceneWriteBusy = true;this.stopAllFaderHolds();this.beginUndoWrite('copy');let undoOk=false
-    this.publishCopyStatus('running', `Copying ${source} → ${destination}…`)
-    this.log('info', `DEV91 COPY START: Scene ${source} → Scene ${destination}; destination WILL be overwritten`)
-    try {
-      await this.waitForSceneNetwork(valid);const verified = await protectedCopy(host, source!, destination, message => this.log('info', message), (stage,percent)=>this.publishCopyProgress(stage,percent),valid,(d,image,id)=>this.backupBeforeWrite(host,d,image,id))
-      if (!verified) throw new Error('Copy returned no verification');undoOk=true
-      this.publishCopyStatus('verified', `VERIFIED ${source} → ${destination}`)
-      this.log('info', `DEV91 COPY VERIFIED: Scene ${source} → Scene ${destination}`)
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      this.copyFailureNoWrite=reason.startsWith('NO WRITE SENT:');this.publishCopyStatus('failed', `COPY NOT VERIFIED: ${reason}`)
-      this.reflectSceneProtection();this.log('error', `DEV91 COPY NOT VERIFIED: Scene ${source} → Scene ${destination}: ${reason}`)
-    } finally { this.sceneWriteBusy = false;this.finishUndoWrite(undoOk);this.wakeReadScheduler() }
-  }
-
-  // DEV93: Independent selection workspace; selecting never recalls or writes.
-  // DEV94: One set of service buttons; the copy workflow determines their purpose.
-  private serviceMode: 'recall' | 'copy_source' | 'copy_destination' | 'copy_ready' | 'copy_failed' | 'store_select' | 'store_confirm' | 'store_running' | 'store_failed' | 'fade_select' | 'fade_duration' | 'fade_custom' | 'fade_running' | 'fade_failed' = 'recall'
-  getServiceMode(): string { return this.serviceMode }
-  private publishServiceMode(): void {
-    const prompt = this.serviceMode==='fade_select'?'FADE — select scenes, then press FADE':this.serviceMode==='fade_duration'?'CROSSFADE — choose duration':this.serviceMode==='fade_custom'?`CROSSFADE — ${customFade(this.fadeDraftTicks).label}, adjust ±0.5s then APPLY`:this.serviceMode==='fade_running'?'FADE — verifying saved scenes':this.serviceMode==='fade_failed'?'FADE STOPPED — check log/scenes; acknowledge with FADE':this.serviceMode==='copy_ready'&&this.copyStatus==='running'?`COPYING ${this.batchVerified.length}/${this.getCopyTargets().length} verified — please wait` : this.serviceMode === 'store_failed' ? (this.storeFailureNoWrite?'STORE ABORTED — NO WRITE SENT; CANCEL to acknowledge':'STORE NOT VERIFIED — inspect destination before recall; CANCEL to acknowledge') : this.serviceMode === 'store_select' ? 'PARTIAL STORE — select destinations' : this.serviceMode === 'store_confirm' ? `OVERWRITE ${this.getStoreTargets().join(', ')}? press yellow STORE (20s)` : this.serviceMode === 'store_running' ? `PARTIAL STORE — ${this.getStoreBatchState().verified.length}/${this.getStoreTargets().length} verified; keep mixer unchanged` : this.serviceMode === 'recall' ? 'RECALL — select a scene' :
-      this.serviceMode === 'copy_source' ? 'COPY FROM — select source scene' :
-      this.serviceMode === 'copy_destination' ? 'COPY TO — select one or more targets' :
-      this.serviceMode === 'copy_failed' ? 'COPY STOPPED — inspect results; press CANCEL to acknowledge' :
-      `CONFIRM: ${this.selectedCopySource} → ${this.getCopyTargets().join(', ')} | press yellow COPY (20s)`
-    if(this.serviceMode!=='recall')this.clearUndoArm();this.publishUndo();
-    this.setVariableValues({ gld_service_mode: this.serviceMode, gld_service_prompt: prompt })
-    this.checkFeedbacks('service_mode_source', 'service_mode_destination', 'service_mode_ready',
-      'service_button_source', 'service_button_destination', 'service_button_ready', 'service_button_recall', 'service_button_active', 'service_store_select', 'service_store_confirm', 'service_store_locked', 'service_store_target', 'service_store_control_select', 'service_store_control_confirm', 'service_store_phase','operation_progress')
-    if(this.serviceMode==='recall')this.wakeReadScheduler();
-  }
-  private fadeTargets:number[]=[];
-  private fadeDraftTicks=CUSTOM_FADE_DEFAULT;
-  private fadeVerified:number[]=[];
-  private fadeResult='';
-  private fadeTimer?:ReturnType<typeof setTimeout>;
-  private clearFadeResult():void{if(this.fadeTimer)clearTimeout(this.fadeTimer);this.fadeTimer=undefined;this.fadeResult=''}
-  private cancelFade():void{if(this.sceneWriteBusy)return;this.clearSelectionIdle();this.clearFadeResult();this.fadeTargets=[];this.fadeVerified=[];this.fadeDraftTicks=CUSTOM_FADE_DEFAULT;this.serviceMode='recall';this.publishServiceMode()}
-  getFadeButtonStyle(role:string,slot?:ServiceSlotId):{text:string;bgcolor:number;color:number}|undefined{
-    const mode=this.serviceMode,scene=slot?this.getServiceScene(slot):0,label=slot?this.getServiceSlotDisplayLabel(slot):'';
-    const style=(text:string,bgcolor=0x286e7a,color=0xffffff)=>({text,bgcolor,color});
-    if(role==='fade'&&mode==='recall'){
-      if(!this.isMixerOnline())return style('FADE\nOFFLINE',0x96333b);
-      if(this.sceneWritesPaused())return style('FADE\nPAUSED',0x383838);
-      if(this.undoKind==='fade'&&(this.undoRunning||this.undoUntil||this.undoMessage))return this.getUndoState();
-      if(this.fadeResult&&this.undoKind==='fade')return style(this.fadeResult,0x247449);
-      return style('SET CROSSFADE\nDURATION');
-    }
-    if(!mode.startsWith('fade_'))return role==='fade'?style('PLEASE\nWAIT',0x465160):undefined;
-    if(role==='copy'||role==='store')return style(['fade_select','fade_duration','fade_custom'].includes(mode)?'CANCEL\nFADE':'PLEASE\nWAIT',0x465160);
-    if(role==='fade'){
-      if(mode==='fade_select')return this.fadeTargets.length?style(`SET FADE\n${this.fadeTargets.length} selected`,0xffd43b,0x171717):style('CANCEL\nSELECT SCENES',0xa62a35);
-      if(mode==='fade_duration')return style('CANCEL\nCHOOSE TIME',0xa62a35);
-      if(mode==='fade_custom')return style('CANCEL\nCUSTOM',0xa62a35);
-      if(mode==='fade_failed')return style('FADE STOPPED\nACKNOWLEDGE',0x96333b);
-      return style(`SETTING FADE\n${this.fadeVerified.length}/${this.fadeTargets.length}`);
-    }
-    if(role!=='slot'||!slot)return;
-    if(mode==='fade_duration'){const i=SERVICE_SLOTS.findIndex(s=>s.id===slot);const preset=FADE_PRESETS[i];const experimental=this.config.enableExperimentalFade===true;return preset?(!experimental&&(i===1||i===5)?style(`${preset.label}\nOPT-IN`,0x383838):style(preset.label,0x245e91)):i===FADE_CUSTOM_INDEX?(experimental?style('CUSTOM',0x286e7a):style('CUSTOM\nOPT-IN',0x383838)):i===SERVICE_SLOTS.length-1?style('BACK',0x465160):style('—',0x383838)}
-    if(mode==='fade_custom'){
-      const i=SERVICE_SLOTS.findIndex(s=>s.id===slot), k=FADE_CUSTOM_KEYS;
-      if(i===k.minus)return style('− 0.5s',this.fadeDraftTicks===0?0x383838:0x245e91);
-      if(i===k.value)return style(`DURATION\n${customFade(this.fadeDraftTicks).label}`,0x286e7a);
-      if(i===k.plus)return style('+ 0.5s',this.fadeDraftTicks===CUSTOM_FADE_MAX?0x383838:0x245e91);
-      if(i===k.apply)return style(`APPLY\n${customFade(this.fadeDraftTicks).label}\n${this.fadeTargets.length} selected`,0xffd43b,0x171717);
-      if(i===k.back||i===SERVICE_SLOTS.length-1)return style('BACK',0x465160);
-      return style('—',0x383838);
-    }
-    if(mode==='fade_select')return !scene||this.isSceneProtected(scene)?style(`${!scene?'NOT SET':'PROTECTED'}\n${label}`,0x383838):this.fadeTargets.includes(scene)?style(`SELECTED\n${label}\nCROSSFADE`,0xffd43b,0x171717):style(`SET ${label}\nCROSSFADE`,0x79562c);
-    if(mode==='fade_failed')return style(`${this.fadeVerified.includes(scene)?'VERIFIED':this.fadeTargets.includes(scene)?'CHECK':'WAIT'}\n${label}`,this.fadeVerified.includes(scene)?0x247449:0x96333b);
-    return style(`${this.fadeVerified.includes(scene)?'VERIFIED':'WAIT'}\n${label}`,this.fadeVerified.includes(scene)?0x247449:0x465160)
-  }
-  async serviceFadeButtonPress():Promise<void>{
-    if(this.sceneWriteBusy||this.stopping||this.undoRunning)return;
-    if(this.serviceMode==='fade_failed'||this.serviceMode==='fade_duration'||this.serviceMode==='fade_custom'){this.cancelFade();return}
-    if(this.serviceMode==='fade_select'){if(!this.fadeTargets.length){this.cancelFade();return}this.serviceMode='fade_duration';this.armSelectionIdle();this.publishServiceMode();return}
-    if(this.serviceMode!=='recall')return;
-    if(this.undoUntil){if(this.undoKind==='fade'){await this.undoSceneWrite();return}this.clearUndoArm();this.publishUndo();return}
-    if(this.undoKind==='fade'&&this.undoMessage){this.clearUndoResult();this.publishUndo();return}
-    if(this.fadeResult&&this.undoKind==='fade'&&this.undoReady()){this.clearFadeResult();await this.undoSceneWrite();return}
-    if(!this.copyAllowed()||!this.getConnectedSocket()||!persistentHealthy(this.config.host)){this.log('warn','DEV193 Fade unavailable: requires healthy persistent connection; NO WRITE SENT');return}
-    this.clearFadeResult();this.fadeTargets=[];this.fadeVerified=[];this.fadeDraftTicks=CUSTOM_FADE_DEFAULT;this.serviceMode='fade_select';this.armSelectionIdle();this.publishServiceMode();
-  }
-  private async fadeSlotPress(slot:ServiceSlotId):Promise<void>{
-    if(this.sceneWriteBusy||this.stopping)return;
-    if(this.serviceMode==='fade_select'){
-      const scene=this.getServiceScene(slot);if(!validServiceScene(scene)||this.isSceneProtected(scene))return;
-      this.fadeTargets=this.fadeTargets.includes(scene)?this.fadeTargets.filter(d=>d!==scene):[...this.fadeTargets,scene];this.armSelectionIdle();this.publishServiceMode();return;
-    }
-    const index=SERVICE_SLOTS.findIndex(s=>s.id===slot);
-    if(this.serviceMode==='fade_custom'){
-      const k=FADE_CUSTOM_KEYS;
-      if(index===k.minus||index===k.plus){this.fadeDraftTicks=adjustFade(this.fadeDraftTicks,index===k.minus?-1:1);this.armSelectionIdle();this.publishServiceMode();return}
-      if(index===k.back||index===SERVICE_SLOTS.length-1){this.serviceMode='fade_duration';this.armSelectionIdle();this.publishServiceMode();return}
-      if(index===k.apply)await this.applyFade(customFade(this.fadeDraftTicks));
-      return;
-    }
-    if(this.serviceMode!=='fade_duration')return;
-    if(index===SERVICE_SLOTS.length-1){this.serviceMode='fade_select';this.armSelectionIdle();this.publishServiceMode();return}
-    if(index===FADE_CUSTOM_INDEX){if(this.config.enableExperimentalFade!==true){this.log('warn','Custom crossfade requires opt-in in Connection Settings');return}this.serviceMode='fade_custom';this.armSelectionIdle();this.publishServiceMode();return}
-    const preset=FADE_PRESETS[index];if(preset){if(this.config.enableExperimentalFade!==true&&(index===1||index===5)){this.log('warn','Additional crossfade presets require opt-in in Connection Settings');return}await this.applyFade(preset);}
-  }
-  private async applyFade(preset:FadeChoice):Promise<void>{
-    if(this.sceneWriteBusy||this.stopping||!['fade_duration','fade_custom'].includes(this.serviceMode))return;
-    if(this.config.enableExperimentalFade!==true&&(this.serviceMode==='fade_custom'||!FADE_PRESETS.some((p,i)=>i!==1&&i!==5&&p.raw===preset.raw))){this.log('warn','Unvalidated crossfade duration blocked; enable experimental durations in Connection Settings');return}
-    const targets=[...this.fadeTargets],config=this.config,host=config.host,epoch=this.cacheEpoch,socket=this.getConnectedSocket();
-    const valid=()=>!this.stopping&&this.config===config&&this.cacheEpoch===epoch&&!!socket&&this.getConnectedSocket()===socket&&persistentHealthy(host)&&targets.every(d=>!this.isSceneProtected(d)&&SERVICE_SLOTS.some(s=>this.getServiceScene(s.id)===d));
-    if(!targets.length||!this.copyAllowed()||!valid()){this.cancelFade();return}
-    this.clearSelectionIdle();this.sceneWriteBusy=true;this.serviceMode='fade_running';this.fadeVerified=[];this.beginUndoWrite('fade');this.stopAllFaderHolds();this.publishServiceMode();this.publishHealth();let ok=false;
-    try{await this.waitForSceneNetwork(valid);await protectedFadeBatch(host,targets,preset.raw,m=>this.log('info',m),valid,(d,image,id)=>this.backupBeforeWrite(host,d,image,id),(d)=>{this.fadeVerified.push(d);this.publishServiceMode()});ok=true;this.log('info',`DEV193 FADE VERIFIED ${preset.label} scenes=${targets.join(',')} no recall`)}
-    catch(e){this.reflectSceneProtection();this.productionStats().writeFailures++;this.log('error',`DEV193 FADE STOPPED ${this.fadeVerified.length}/${targets.length} verified: ${String(e)}`)}
-    finally{this.sceneWriteBusy=false;this.finishUndoWrite(ok);this.serviceMode=ok?'recall':'fade_failed';if(ok){this.fadeResult=`FADE SET\n${preset.label} · ${targets.length}\n${this.undoReady()?'PRESS UNDO':'VERIFIED'}`;this.fadeTimer=setTimeout(()=>{this.clearFadeResult();this.checkFeedbacks('operation_progress')},5000);this.fadeTimer.unref?.()}this.publishServiceMode();this.publishHealth();this.wakeReadScheduler()}
-  }
-  async serviceCopyButtonPress(): Promise<void> {
-    if(this.serviceMode.startsWith('fade_')){if(!this.sceneWriteBusy&&this.serviceMode!=='fade_failed')this.cancelFade();return}
-    if(!this.copyAllowed()){this.log('warn','DEV188 Copy unavailable: check GLD Health for offline/protection; no write sent');return}
-
-    if (this.sceneWriteBusy || this.stopping || this.serviceMode==='store_running') return
-    if((this.getIntegratedUndo('copy')||(this.serviceMode==='recall'&&this.undoMessage))&&await this.handleIntegratedUndo('copy'))return;
-    if(this.serviceMode.startsWith('store_')){this.cancelStoreSelection();return}
-    if (this.serviceMode === 'recall') { this.beginServiceCopy(); return }
-    if(this.serviceMode==='copy_ready'){void this.confirmCopyBatch();return}
-    this.cancelServiceWorkflow()
-  }
-  beginServiceCopy(): void {
-    if(this.serviceMode.startsWith('fade_'))return;
-    if(!this.copyAllowed()){this.log('warn','DEV188 Copy unavailable');return}
-    if (this.sceneWriteBusy || this.stopping || this.serviceMode.startsWith('store_') || this.serviceMode==='copy_failed') { this.log('warn', 'Copy setup unavailable during a transfer'); return }
-    if(this.storePhase==='stored'){this.clearStoreTimer();this.resetStoreBatch();this.publishStorePhase('idle')}
-    this.cancelServiceCopy()
-    this.selectedCopySource = 0
-    this.selectedCopyDestination = 0
-    this.copyTargets = []
-    this.batchVerified = []
-    this.batchFailed = 0
-    this.copyConfirmSlot = undefined
-    if (this.copyStatus !== 'idle') this.publishCopyStatus('idle', 'Ready to copy a scene')
-    this.serviceMode = 'copy_source'
-    this.armSelectionIdle()
-    this.publishSelection()
-    this.publishServiceMode()
-    this.log('info', 'DEV97 COPY SCENE: choose the SOURCE using any service button (no recall)')
-  }
-  cancelServiceWorkflow(): void {
-    if (this.sceneWriteBusy) return
-    if(this.serviceMode.startsWith('fade_')){this.cancelFade();return}
-    if(this.undoUntil){this.clearUndoArm();this.publishUndo()}
-    if (this.serviceMode === 'store_running') { this.log('warn','DEV135 Store in progress; cancellation unavailable'); return }
-    if (this.serviceMode.startsWith('store_')) { this.cancelStoreSelection(); return }
-    this.clearSelectionIdle();this.cancelServiceCopy()
-    const failed=this.serviceMode==='copy_failed';
-    this.copyConfirmSlot = undefined
-    this.selectedCopySource=0;this.selectedCopyDestination=0;this.copyTargets=[];
-    this.serviceMode = 'recall'
-    if(failed)this.publishCopyStatus('idle','Copy result acknowledged; see log for details');
-    this.publishSelection()
-    this.log('info', 'DEV160 returned to RECALL mode; no new write sent')
-  }
-  serviceScenePress(slot: ServiceSlotId): void {
-    if(this.undoRunning)return;
-    if(this.serviceMode.startsWith('fade_')){void this.fadeSlotPress(slot);return}
-    if(this.undoUntil){this.clearUndoArm();this.publishUndo()}
-    if (this.serviceMode.startsWith('store_')) { void this.serviceStoreDestination(slot); return }
-    if (this.serviceMode === 'recall') { this.recallServiceSlot(slot); return }
-    if(this.serviceMode==='copy_failed')return
-    if (this.sceneWriteBusy) { this.log('warn', 'Service selection blocked during copy'); return }
-    if (this.serviceMode === 'copy_source') {
-      const scene = this.getServiceScene(slot)
-      if (!scene) { this.log('warn', `DEV94 SOURCE unassigned: ${slot}`); return }
-      this.selectCopySlot('source', slot)
-      this.serviceMode = 'copy_destination'
-      this.armSelectionIdle()
-      this.publishServiceMode()
-      this.log('info', `DEV94 SOURCE scene ${scene} selected; tap a DESTINATION button (no recall)`)
-    } else if (this.serviceMode === 'copy_destination' || this.serviceMode === 'copy_ready') {
-      const scene = this.getServiceScene(slot)
-      if (!scene) { this.log('warn', `DEV94 DESTINATION unassigned: ${slot}`); return }
-      if (scene === this.selectedCopySource) { this.log('warn', 'DEV94 destination cannot equal source'); return }
-      this.toggleCopyTarget(scene)
-      this.copyConfirmSlot = this.getCopyTargets().includes(scene)?slot:undefined
-    }
-  }
-  private storeMovementRevision=0
-  getStoreMovementDetected():boolean {return (this.storeMovementRevision??0)>0}
-  private noteStoreMovement(label:string):void {
-    if(this.serviceMode!=='store_running'||this.storePhase!=='reading')return
-    this.storeMovementRevision=(this.storeMovementRevision??0)+1
-    if(this.storeMovementRevision===1)this.log('warn',`DEV161 observed ${label} during Store snapshot; will abort before upload`)
-  }
-  private storeFailureNoWrite=false
-  private storeNoChanges=false
-  getStoreNoChanges():boolean {return this.storeNoChanges}
-  private storeTargets:number[]=[]
-  private storeVerified:number[]=[]
-  private storeActive=0
-  private storeFailed=0
-  private storeWritten=0
-  getStoreTargets():number[]{return [...(this.storeTargets??[])]}
-  getStoreBatchState(){return {targets:this.getStoreTargets(),verified:[...(this.storeVerified??[])],active:this.storeActive??0,failed:this.storeFailed??0,written:this.storeWritten??0}}
-  private resetStoreBatch():void {this.storeTargets=[];this.storeVerified=[];this.storeActive=0;this.storeFailed=0;this.storeWritten=0}
-  private storeSlot?: ServiceSlotId
-  private storeDestination = 0
-  private storeUntil = 0
-  private storeEpoch = 0
-  private storeTimer?: ReturnType<typeof setTimeout>
-  private storePhase: 'idle'|'reading'|'storing'|'verifying'|'stored'|'failed' = 'idle'
-  private storeProgress = 0
-  private storeProgressPublishedAt = 0
-  getStoreProgress(): number { return this.storeProgress }
-  private publishStoreProgress(percent: number): void {
-    const previous=this.storeProgress;this.storeProgress=percent;
-    const now=Date.now();if(percent!==0&&percent!==100&&(percent===previous||now-this.storeProgressPublishedAt<125))return;
-    this.storeProgressPublishedAt=now;this.setVariableValues({gld_service_store_progress:`${percent}%`});this.checkFeedbacks('operation_progress')
-  }
-  getServiceStorePhase(): string { return this.storePhase }
-  getServiceStoreSlot(): ServiceSlotId | undefined { return this.storeSlot }
-  private clearStoreTimer(): void { if (this.storeTimer) clearTimeout(this.storeTimer); this.storeTimer=undefined; this.storeUntil=0 }
-  private publishStorePhase(phase: typeof this.storePhase): void {
-    this.storePhase=phase
-    this.storeProgressPublishedAt=0
-    if(phase==='reading'||phase==='idle')this.storeNoChanges=false
-    this.storeProgress=phase==='reading'?0:phase==='storing'||phase==='verifying'||phase==='stored'?100:0
-    this.setVariableValues({gld_service_store_status:phase,gld_service_store_progress:phase==='reading'?'0%':phase==='storing'||phase==='verifying'||phase==='stored'?'100%':'—',gld_service_store_destination:this.storeDestination?String(this.storeDestination):'none'})
-    this.checkFeedbacks('service_store_phase','service_store_target','operation_progress');this.publishHealth()
-  }
-  private cancelStoreSelection(): void {
-    this.clearSelectionIdle();this.clearStoreTimer();this.resetStoreBatch();this.storeSlot=undefined;this.storeDestination=0;this.serviceMode='recall';this.publishStorePhase('idle');this.publishServiceMode()
-    this.log('info','DEV135 Store mode cleared; no new write sent')
-  }
-  private canServiceStore(): boolean {
-    return !!this.config.enableServicePartialStore && this.copyAllowed() && !this.sceneWriteBusy
-  }
-  serviceStoreButtonPress(): void | Promise<void> {
-    if(this.serviceMode.startsWith('fade_')){if(!this.sceneWriteBusy&&this.serviceMode!=='fade_failed')this.cancelFade();return}
-    if(this.sceneWritesPaused()){this.log('warn','DEV182 scene writes temporarily unavailable; use the physical GLD');return}
-
-    if(this.sceneWriteBusy||this.stopping)return;
-    if(this.getIntegratedUndo('store')||(this.serviceMode==='recall'&&this.undoMessage)){return this.handleIntegratedUndo('store').then(handled=>{if(!handled)return this.serviceStoreButtonPress()})}
-    if(this.serviceMode.startsWith('copy_')){this.cancelServiceWorkflow();return}
-    if(this.serviceMode==='store_running')return;
-    if(this.serviceMode==='store_confirm'){void this.confirmStoreBatch();return}
-    if(this.serviceMode==='store_select'||this.serviceMode==='store_failed'){this.cancelStoreSelection();return}
-    if(this.serviceMode!=='recall'||!this.canServiceStore()){this.log('warn','DEV135 Store blocked: enable experimental partial Store and readback, connect mixer, finish other operations');return}
-    this.clearStoreTimer();this.resetStoreBatch();this.storeSlot=undefined;this.storeDestination=0;this.storeEpoch=this.cacheEpoch;this.serviceMode='store_select';this.armSelectionIdle();this.publishStorePhase('idle');this.publishServiceMode()
-    this.log('warn','DEV164 PARTIAL STORE: toggle destinations; yellow STORE confirms all. Each destination retains its own unmapped data. No recall.')
-  }
-  async serviceStoreDestination(slot:ServiceSlotId): Promise<void> {
-    if(this.serviceMode!=='store_select'&&this.serviceMode!=='store_confirm')return;
-    const scene=this.getServiceScene(slot);
-    if(!scene){this.log('warn','DEV162 unassigned destination');return}
-    if(this.isSceneProtected(scene)){this.log('warn',`DEV167 Scene ${scene} protected; no write sent`);return}
-    if(!this.canServiceStore()||this.storeEpoch!==this.cacheEpoch){this.cancelStoreSelection();return}
-    if(this.serviceMode==='store_confirm'&&Date.now()>=this.storeUntil){this.cancelStoreSelection();return}
-    const targets=this.getStoreTargets();this.storeTargets=targets.includes(scene)?targets.filter(d=>d!==scene):[...targets,scene];
-    this.clearStoreTimer();this.storeSlot=undefined;this.storeDestination=this.storeTargets[0]??0;this.serviceMode=this.storeTargets.length?'store_confirm':'store_select';
-    this.armSelectionIdle();if(this.storeTargets.length){this.storeUntil=Date.now()+20000;this.storeTimer=setTimeout(()=>{this.cancelStoreSelection();this.log('info','DEV162 Store confirmation expired; no writes')},20000)}
-    this.publishStorePhase('idle');this.publishServiceMode();this.log('info',`DEV162 selected Store destinations: ${this.storeTargets.join(', ')||'none'}; no writes`)
-  }
-  private async confirmStoreBatch():Promise<void>{
-    if(this.serviceMode!=='store_confirm')return;
-    const targets=this.getStoreTargets();
-    if(!targets.length||targets.some(d=>this.isSceneProtected(d))||Date.now()>=this.storeUntil||!this.canServiceStore()||this.storeEpoch!==this.cacheEpoch||targets.some(d=>!SERVICE_SLOTS.some(s=>this.getServiceScene(s.id)===d))){this.cancelStoreSelection();return}
-    this.clearSelectionIdle();this.clearStoreTimer();this.storeMovementRevision=0;this.storeVerified=[];this.storeFailed=0;this.storeWritten=0;this.storeActive=targets[0];this.serviceMode='store_running';this.stopAllFaderHolds();this.publishStorePhase('reading');this.publishServiceMode();
-    let ok=false,writeMayHaveOccurred=false;
-    const scene=targets[0];
-    const attempt=()=>this.diagnosticFullSnapshot(0,false,scene,{destination:scene,confirmation:`OVERWRITE ${scene} PARTIAL`,allowSame:true,batch:{targets,callbacks:{
-      active:d=>{this.storeActive=d;this.storeDestination=d;this.storeSlot=SERVICE_SLOTS.find(s=>this.getServiceScene(s.id)===d)?.id;this.publishServiceMode()},
-      captured:()=>{this.publishStorePhase('storing');this.publishServiceMode()},
-      stage:phase=>{if(phase==='storing')writeMayHaveOccurred=true;this.publishStorePhase(phase)},
-      verified:(d,wrote)=>{this.storeVerified.push(d);this.productionStats().storeVerified++;if(wrote)this.storeWritten++;this.publishServiceMode();this.log('info',`DEV162 ${wrote?'STORED':'NO CHANGES'} Scene ${d}; ${this.storeVerified.length}/${targets.length} verified`)}
-    }}});
-    try{
-      ok=await attempt();
-
-    }catch(e){this.log('error',`DEV162 Store error: ${String(e)}`)}
-    finally{
-      ok=ok&&this.storeVerified.length===targets.length;
-      this.storeFailureNoWrite=!ok&&!writeMayHaveOccurred;this.storeFailed=ok?0:this.storeActive;this.storeNoChanges=ok&&this.storeWritten===0;
-      if(!ok)this.productionStats().writeFailures++;this.serviceMode=ok?'recall':'store_failed';this.publishStorePhase(ok?'stored':'failed');this.publishServiceMode();
-      this.log(ok?'info':'warn',`DEV162 STORE RESULT ${this.storeVerified.length}/${targets.length} verified [${this.storeVerified.join(', ')}]; ${ok?(this.storeNoChanges?'NO CHANGES — NO WRITE SENT':'STORED (PARTIAL)'):this.storeFailureNoWrite?'ABORTED — NO WRITE SENT':`STOPPED at Scene ${this.storeFailed}; inspect unverified destination; remaining scenes untouched`}`);
-      if(ok&&!this.stopping)this.storeTimer=setTimeout(()=>{this.resetStoreBatch();this.storeSlot=undefined;this.storeDestination=0;this.publishStorePhase('idle');this.publishServiceMode()},6000);
-    }
-  }
-
-  private copyConfirmSlot?: ServiceSlotId
-  getCopyConfirmSlot(): ServiceSlotId | undefined { return this.copyConfirmSlot }
-  private selectedCopySource = 0
-  private selectedCopyDestination = 0
-  private copyTargets:number[]=[]
-  private batchVerified:number[]=[]
-  private batchFailed=0
-  private batchLocalProgress=0
-  private batchActive=0
-  getCopyTargets():number[]{return [...(this.copyTargets??[])]}
-  getCopyBatchState(){return {targets:this.getCopyTargets(),verified:[...(this.batchVerified??[])],failed:this.batchFailed??0,active:this.batchActive??0,localPercent:this.batchLocalProgress??0}}
-  private toggleCopyTarget(scene:number):void {
-    if(!validServiceScene(scene)||scene===this.selectedCopySource)return;
-    if(this.isSceneProtected(scene)){this.log('warn',`DEV167 Scene ${scene} protected; no write sent`);return}
-    const targets=this.getCopyTargets();this.copyTargets=targets.includes(scene)?targets.filter(d=>d!==scene):[...targets,scene];
-    this.selectedCopyDestination=this.copyTargets.at(-1)??0;
-    this.clearServiceArm();this.serviceMode=this.copyTargets.length?'copy_ready':'copy_destination';
-    this.armSelectionIdle();this.publishSelection();if(this.copyTargets.length)this.armServiceCopy();
-    this.log('info',`DEV160 selected destinations: ${this.copyTargets.join(', ')||'none'}; no write sent`);
-  }
-  private serviceArmUntil = 0
-  private serviceArmTimer?: ReturnType<typeof setTimeout>
-  private serviceBatchStatus: 'idle' | 'running' | 'verified' | 'failed' = 'idle'
-  getServiceBatchStatus(): string { return this.serviceBatchStatus }
-  getSelectedCopyScene(role: 'source' | 'destination'): number {
-    return role === 'source' ? this.selectedCopySource : this.selectedCopyDestination
-  }
-  private publishSelection(): void {
-    this.setVariableValues({
-      gld_selected_copy_source: this.selectedCopySource ? String(this.selectedCopySource) : 'NOT SET',
-      gld_selected_copy_destination: this.getCopyTargets().join(', ') || (this.selectedCopyDestination ? String(this.selectedCopyDestination) : 'NOT SET'),
-      gld_selected_copy_summary: `${this.selectedCopySource || '—'} → ${this.getCopyTargets().join(', ') || this.selectedCopyDestination || '—'}`,
-      gld_service_arm_status: 'safe',
-    })
-    this.checkFeedbacks('service_copy_source_selected', 'service_copy_destination_selected', 'service_copy_armed')
-    this.publishServiceMode()
-  }
-  getServiceScene(slot: ServiceSlotId): number {
-    const raw = String((this.config as unknown as Record<string, unknown>)[`service_${slot}`] ?? 0).trim()
-    if (!/^(?:0|[1-9][0-9]{0,2})$/.test(raw)) return 0
-    const value = Number(raw)
-    return validServiceScene(value) ? value : 0
-  }
-  recallServiceSlot(slot: ServiceSlotId): void {
-    const scene = this.getServiceScene(slot)
-    if (!scene) { this.log('warn', `DEV93 ${slot}: recall blocked — assign its scene number in connection settings`); return }
-    this.recallScene(scene)
-  }
-  selectCopySlot(role: 'source' | 'destination', slot: ServiceSlotId): void {
-    const scene = this.getServiceScene(slot)
-    if (!scene) { this.log('warn', `DEV93 selection blocked: ${slot} is unassigned`); return }
-    this.selectCopyNumber(role, scene)
-  }
-  selectCopyNumber(role: 'source' | 'destination', scene: number): void {
-    if (this.sceneWriteBusy||this.serviceMode==='copy_failed'||this.serviceMode.startsWith('fade_')) { this.log('warn', 'DEV93 selection blocked: copy in progress or failure pending acknowledgement'); return }
-    if (!validServiceScene(scene)) { this.log('warn', `DEV93 invalid scene number ${scene}; use 1–500`); return }
-    if(role==='destination'&&this.isSceneProtected(scene)){this.log('warn',`DEV167 Scene ${scene} protected; no write sent`);return}
-    if (role === 'source') { this.selectedCopySource = scene;this.copyTargets=[];this.selectedCopyDestination=0;if(this.serviceMode==='copy_ready')this.serviceMode='copy_destination' }
-    else if(this.serviceMode==='copy_destination'||this.serviceMode==='copy_ready'){this.toggleCopyTarget(scene);return}
-    else this.selectedCopyDestination = scene
-    this.copyConfirmSlot = undefined
-    // Selection changes invalidate a previous overwrite authorization.
-    this.clearServiceArm();this.armSelectionIdle()
-    this.publishSelection()
-    this.log('info', `DEV93 selected ${role.toUpperCase()}: Scene ${scene}; no mixer recall or write sent`)
-  }
-  armServiceCopy(): void {
-    if (this.sceneWriteBusy || this.stopping) { this.log('warn', 'DEV93 cannot arm during a scene transfer'); return }
-    if (this.serviceMode !== 'copy_ready') { this.log('warn', 'DEV94 ARM BLOCKED: finish selecting source and destination'); return }
-    const source = this.selectedCopySource, dest = this.getCopyTargets().join(', ')
-    if (!source || !dest || this.getCopyTargets().includes(source)) {
-      this.log('warn', `DEV93 ARM BLOCKED: select DIFFERENT source and destination first (${source || 'none'} → ${dest || 'none'})`)
-      return
-    }
-    this.clearSelectionIdle();this.clearServiceArm()
-    this.serviceArmUntil = Date.now() + 20000
-    this.serviceArmTimer = setTimeout(() => {
-      this.log('info', 'DEV97 copy confirmation timed out after 20 seconds; returning to recall, no write sent')
-      this.cancelServiceWorkflow()
-    }, 20000)
-    this.setVariableValues({ gld_service_arm_status: `ARMED: ${source} → ${dest} (20s)` })
-    this.checkFeedbacks('service_copy_armed')
-    this.log('warn', `DEV93 ARMED: press yellow COPY within 20 seconds to OVERWRITE Scene(s) ${dest} with stored Scene ${source}. Expires in 20 seconds.`)
-  }
-  private clearServiceArm(): void {
-    if (this.serviceArmTimer) clearTimeout(this.serviceArmTimer)
-    this.serviceArmTimer = undefined
-    this.serviceArmUntil = 0
-  }
-  cancelServiceCopy(): void {
-    this.clearServiceArm()
-    this.setVariableValues({ gld_service_arm_status: 'safe' })
-    this.checkFeedbacks('service_copy_armed')
-    this.log('info', 'DEV93 overwrite authorization canceled')
-  }
-  getServiceCopyArmed(): boolean { return this.serviceArmUntil > Date.now() }
-  async copySelectedScenes(_slot?:ServiceSlotId):Promise<void>{this.log('warn','DEV160 use the yellow COPY button to confirm the selected batch; no write sent')}
-  private async confirmCopyBatch():Promise<void>{
-    if(this.sceneWriteBusy||this.stopping||this.serviceMode!=='copy_ready')return;
-    const source=this.selectedCopySource, targets=this.getCopyTargets();
-    if(!this.getServiceCopyArmed()||!validServiceScene(source)||!targets.length||targets.some(d=>!validServiceScene(d)||d===source||this.isSceneProtected(d))||new Set(targets).size!==targets.length){this.cancelServiceWorkflow();return}
-    if(!this.copyAllowed()||!this.getConnectedSocket()){this.log('warn','DEV160 Copy blocked: mixer offline or busy; no write sent');this.setVariableValues({gld_service_prompt:'MIXER BUSY/OFFLINE — no write sent; retry or cancel'});return}
-    const host=this.config.host,epoch=this.cacheEpoch,config=this.config;
-    const socket=this.getConnectedSocket();const valid=()=>!this.stopping&&this.config===config&&this.config.host===host&&this.cacheEpoch===epoch&&!!socket&&this.getConnectedSocket()===socket&&targets.every(d=>!this.isSceneProtected(d));
-    this.clearSelectionIdle();this.cancelServiceCopy();this.sceneWriteBusy=true;this.beginUndoWrite('copy');let undoOk=false;
-    this.copySource=source;this.copyDestination=targets[0];this.batchVerified=[];this.batchFailed=0;this.batchActive=targets[0];this.batchLocalProgress=0;
-    try{
-      this.stopAllFaderHolds();
-      this.publishCopyStatus('running',`Copying ${source} → ${targets.join(', ')}`);this.publishServiceMode();
-      this.log('warn',`DEV160 CONFIRMED batch ${source} → ${targets.join(', ')}; overwrite authorized`);
-      await this.waitForSceneNetwork(valid);await protectedCopyBatch(host,source,targets,m=>this.log('info',m),(d,stage,p)=>{this.batchActive=d;this.copyDestination=d;this.batchLocalProgress=p;this.publishCopyProgress(stage,p)},valid,(d,image,id)=>this.backupBeforeWrite(host,d,image,id),(d)=>{this.batchVerified.push(d);this.productionStats().copyVerified++;this.publishServiceMode()});
-      undoOk=true;this.publishCopyStatus('verified',`VERIFIED ${source} → ${targets.join(', ')}`);this.serviceMode='recall';
-      this.log('info',`DEV160 BATCH VERIFIED ${targets.length}/${targets.length}: ${targets.join(', ')}`);
-    }catch(error){
-      const reason=error instanceof Error?error.message:String(error);this.batchFailed=targets[this.batchVerified.length]??0;
-      this.copyFailureNoWrite=reason.startsWith('NO WRITE SENT:')&&!this.batchVerified.length;
-      this.reflectSceneProtection();this.productionStats().writeFailures++;this.serviceMode='copy_failed';
-      this.publishCopyStatus('failed',`Verified ${this.batchVerified.join(', ')||'none'}; stopped at ${this.batchFailed||'unknown'}; ${reason}`);
-      this.log('error',`DEV160 BATCH STOPPED verified=[${this.batchVerified.join(',')}] failed=${this.batchFailed} untouched=[${targets.slice(this.batchVerified.length+1).join(',')}] ${reason}`);
-    }finally{this.sceneWriteBusy=false;this.finishUndoWrite(undoOk);this.batchActive=0;this.copyConfirmSlot=undefined;this.publishServiceMode()}
-  }
-
-  // Dev75: only GLD-transmitted bank + program messages establish an observed
-  // scene. A locally sent recall is intentionally only REQUESTED.
-  private sceneTracker = new SceneTracker()
-  // DEV100: the GLD MIDI/TCP spec has no documented 'get last scene' query.
-  // Keep service UI independent from the seven-second MIDI echo watchdog.
-  // Report the latest mixer-originated recall, or the last recall command we sent
-  // through an active socket. The latter is NOT a mixer readback guarantee.
-  private lastSceneForButtons: number | undefined
-  getLastSceneForButtons(): number | undefined { return this.lastSceneForButtons }
-  private publishLastSceneForButtons(scene: number | undefined, origin: 'mixer' | 'sent' | 'unknown'): void {
-    this.lastSceneForButtons = scene
-    this.setVariableValues({
-      gld_scene_button_last: scene === undefined ? 'unknown' : String(scene),
-      gld_scene_button_source: origin,
-    })
-    this.checkFeedbacks('scene_active', 'scene_requested', 'scene_unverified', 'service_button_active','operation_progress')
-  }
-  private sceneRequestTimer?: ReturnType<typeof setTimeout>
-
-  getSceneState(): SceneSnapshot {
-    return this.sceneTracker.snapshot()
-  }
-
-  private publishSceneState(): void {
-    const scene = this.sceneTracker.snapshot()
-    this.setVariableValues({
-      gld_scene_current: scene.current === undefined ? 'unknown' : String(scene.current),
-      gld_scene_last_requested: scene.lastRequested === undefined ? 'none' : String(scene.lastRequested),
-      gld_scene_status: scene.status,
-      gld_scene_bank: scene.bank === undefined ? 'unknown' : String(scene.bank),
-    })
-    this.checkFeedbacks('scene_active', 'scene_requested', 'scene_unverified', 'service_button_active','operation_progress')
-  }
-
-  private clearSceneRequestTimer(): void {
-    if (this.sceneRequestTimer) clearTimeout(this.sceneRequestTimer)
-    this.sceneRequestTimer = undefined
-  }
-
-  private requestSceneTracking(scene: number): void {
-    this.clearSceneRequestTimer()
-    this.sceneTracker.request(scene)
-    this.publishSceneState()
-    this.sceneRequestTimer = setTimeout(() => {
-      this.sceneRequestTimer = undefined
-      if (!this.stopping && this.sceneTracker.expireRequest(scene)) {
-        this.log('info', `DEV101 scene ${scene}: MIDI echo not received within 7s; last-sent scene indicator retained (not mixer-verified)`)
-        this.publishSceneState()
-      }
-    }, 7000)
-  }
-
-  private observeSceneProgram(program: number): void {
-    const pending = this.sceneTracker.snapshot()
-    this.clearSceneRequestTimer()
-    const scene = this.sceneTracker.observeProgram(program)
-    this.publishSceneState()
-    this.publishLastSceneForButtons(scene, scene === undefined ? 'unknown' : 'mixer')
-    if (scene === undefined) {
-      this.log('warn', `DEV75 received Program Change ${program} without a known valid GLD bank/scene; scene remains UNKNOWN`)
-    } else if (pending.status === 'requested' && pending.lastRequested !== scene) {
-      this.log('warn', `DEV75 GLD reported scene ${scene} while recall ${pending.lastRequested} was requested; showing mixer-observed scene`)
-    } else {
-      this.log('info', `DEV75 mixer MIDI reported scene ${scene} (bank ${this.sceneTracker.snapshot().bank}, program ${program}); last observed recall, not a full mix-match verification`)
-    }
-  }
-
-  private muteStates = new Map<string, boolean>()
-  private muteMidiAt = new Map<string, number>()
-  private muteReadAt = new Map<string, number>()
-  private muteWriteAt = new Map<string, {at:number;desired:boolean}>()
-  // Dev74: every mute button operation owns its verification token, so rapid
-  // presses and stale asynchronous replies cannot corrupt the status cache.
-  private muteCommandTokens = new Map<string, number>()
-  private nextMuteCommandToken = 0
-  getMuteState(kind: 'input' | 'dca' | 'main' | 'sub', index: number): boolean | undefined {
-    const key=`${kind}:${index}`
-    const at=Math.max(this.muteMidiAt.get(key)??0,this.ahnetLocked?0:this.muteReadAt.get(key)??0)
-    return at>0&&(Date.now()-at<OBSERVED_STATE_MS||(this.persistentLive()&&this.muteReadAt.has(key)))?this.muteStates.get(key):undefined
-  }
-  private updateMuteState(kind: 'input' | 'dca' | 'main' | 'sub', index: number, muted: boolean, source: 'MIDI' | 'AH-Net' = 'MIDI'): void {
-    const key = `${kind}:${index}`
-    if (source === 'MIDI') {if(this.pendingFields.delete(`${key}:mute`))this.wakeReadScheduler();this.muteMidiAt.set(key, Date.now());this.muteReadAt.delete(key);const pending=this.muteWriteAt.get(key);if(pending){this.log('info',`DEV185 ${key} MIDI observed ${muted}; requested ${pending.desired}`);this.muteWriteAt.delete(key)}}
-    if (this.muteStates.get(key) === muted) return
-    this.muteStates.set(key, muted)
-    this.setVariableValues({ [`${kind}_${index}_mute`]: muted ? 'muted' : 'unmuted' })
-    this.checkFeedbacks('mute_state','channel_display')
-    if (source === 'MIDI') this.reportMuteCoverage('MIDI feedback')
-  }
-  // Dev71: count verified read-only AH-Net state and live MIDI feedback.
-  private reportMuteCoverage(reason: string): void {
-    const inputs = Array.from({ length: 48 }, (_, i) => this.getMuteState('input', i + 1)).filter(v => v !== undefined).length
-    const dcas = Array.from({ length: 16 }, (_, i) => this.getMuteState('dca', i + 1)).filter(v => v !== undefined).length
-    const main = this.getMuteState('main', 1) !== undefined ? 1 : 0
-    const sub = this.getMuteState('sub', 1) !== undefined ? 1 : 0
-    const known = inputs + dcas + main + sub
-    this.setVariableValues({
-      gld_mutes_known: String(known),
-      gld_mute_sync_status: known === 66 ? '66/66 AH-Net/MIDI confirmed' : `${known}/66 AH-Net/MIDI confirmed; remaining unknown`,
-    })
-    this.log(reason==='MIDI feedback'?'debug':'info', `DEV71 MUTE COVERAGE (${reason}): inputs=${inputs}/48 DCA=${dcas}/16 Main=${main}/1 SUB=${sub}/1; ${66-known} unknown. Mute states only count after validated AH-Net flag or incoming MIDI confirmation.`)
-  }
-  private invalidateOneMute(kind: 'input' | 'dca' | 'main' | 'sub', index: number): void {
-    const key = `${kind}:${index}`
-    this.muteStates.delete(key)
-    this.muteMidiAt.delete(key);this.muteReadAt.delete(key)
-    this.setVariableValues({ [`${kind}_${index}_mute`]: 'unknown' })
-    this.checkFeedbacks('mute_state','channel_display')
-  }
-
-  // Dev74: never guess the current state from a cached snapshot or assume a
-  // MIDI write succeeded. For toggles, re-read this ONE flag before deciding
-  // which command to send. Then confirm the flag after the write. If a read
-  // fails or a mixer scene/reconnect intervenes, show grey rather than a
-  // misleading red/green indicator. No AH-Net parameter writes are sent.
-  async toggleMute(kind: 'input' | 'dca' | 'main' | 'sub', index: number): Promise<void> {
-    await this.commandMuteAndVerify(kind,index,undefined)
-  }
-
-  async setMuteAndVerify(kind: 'input' | 'dca' | 'main' | 'sub', index: number, muted: boolean): Promise<void> {
-    await this.commandMuteAndVerify(kind,index,muted)
-  }
-
-  private async commandMuteAndVerify(kind:'input'|'dca'|'main'|'sub',index:number,explicitState?:boolean):Promise<void>{
-    if(this.serviceMode!=='recall'||this.stopping||!this.getConnectedSocket()||this.getMidiChannel()===undefined)return;
-    if((kind==='input'&&(!Number.isInteger(index)||index<1||index>48))||(kind==='dca'&&(!Number.isInteger(index)||index<1||index>16))||((kind==='main'||kind==='sub')&&(index!==1||!(kind==='main'?this.config.mainMixIndex:this.config.subMixIndex))))return;
-    const key=`${kind}:${index}`;if(this.muteCommandTokens.has(key))return;
-    if(kind!=='input'&&this.getExtraStripNote(kind==='dca'?'dca':'mix',kind==='dca'?index:(kind==='main'?this.config.mainMixIndex!:this.config.subMixIndex!))===undefined)return;
-    // A bounded observation in this connection/scene can authorize a toggle.
-    // Pending commanded mute values never authorize the inverse operation.
-    const current=this.getMuteState(kind,index);
-    if(explicitState===undefined&&(current===undefined)){this.log('warn',`DEV185 ${key} toggle blocked: no recent verified state; targeted read queued if enabled; press again after verification`);this.requestField(kind,index,'mute');return}
-    const desired=explicitState??!current;const token=++this.nextMuteCommandToken,epoch=this.cacheEpoch;this.muteCommandTokens.set(key,token);this.invalidateOneMute(kind,index);this.muteWriteAt.set(key,{at:Date.now(),desired});this.reportMuteCoverage('command pending');
-    try{if(kind==='input')this.sendMute(index,desired);else if(kind==='dca')this.sendExtraMute('dca',index,desired);else this.sendNamedOutputMute(kind,desired);
-      for(let i=0;i<25&&this.muteWriteAt.has(key)&&!this.stopping&&epoch===this.cacheEpoch;i++)await new Promise<void>(r=>setTimeout(r,20));if(this.stopping||epoch!==this.cacheEpoch)return;
-      if(this.muteWriteAt.has(key)){this.log('warn',`DEV185 ${key} MIDI command sent without echo; targeted read queued if enabled; no write retry`);this.requestField(kind,index,'mute',this.muteWriteAt.get(key)!.at)}
-    }finally{if(this.muteCommandTokens.get(key)===token)this.muteCommandTokens.delete(key);this.wakeReadScheduler()}
-  }
-  private socket?: Socket
-  private reconnectTimer?: ReturnType<typeof setTimeout>
-  private reconnectFailures = 0
-  private stopping = false
-  private ahnetRunning = false
-  private activeFastSync?: ReturnType<typeof createFastSync>
-  private production = { connectedAt: 0, uptimeMs: 0, connections: 0, disconnects: 0, recalls: 0, syncFull: 0, syncPartial: 0, syncFailed: 0, syncCancelled: 0, syncMs: 0, copyVerified: 0, storeVerified: 0, writeFailures: 0, faderTimeouts: 0, faderMismatches: 0, faderReadbackVerified: 0, faderMidiVerified: 0, faderRecoveredAfterTimeout: 0 }
-  private lastFullSyncAt = 0
-  private lastSummaryAt=0
-  private lastHealthKey = ''
-  private lastHealthTitle = ''
-  private lastSyncCoverage = '—'
-  private productionStats() { return this.production ??= { connectedAt: 0, uptimeMs: 0, connections: 0, disconnects: 0, recalls: 0, syncFull: 0, syncPartial: 0, syncFailed: 0, syncCancelled: 0, syncMs: 0, copyVerified: 0, storeVerified: 0, writeFailures: 0, faderTimeouts: 0, faderMismatches: 0, faderReadbackVerified: 0, faderMidiVerified: 0, faderRecoveredAfterTimeout: 0 } }
-  isMixerOnline(): boolean { const s=this.socket; return !!s && !this.stopping && s.writable && s.readable && !s.pending && !s.connecting && !s.destroyed }
-  getMixerHealth(): {title:string; detail:string; color:number} {
-    if(!this.isMixerOnline()) return {title:'GLD OFFLINE',detail:'No MIDI link',color:0x96333b}
-    if(!this.config?.protectedReadback)return {title:'GLD MIDI ONLY',detail:'AH-Net disabled',color:0x79562c}
-    try{if(pendingSceneWrite(this.config.host)&&!this.sceneWriteBusy)return {title:'GLD CHECK SCENE',detail:'Unverified scene write',color:0x96333b}}catch{return {title:'GLD CHECK SCENE',detail:'Recovery record unreadable',color:0x96333b}}
-    if(this.ahnetLocked)return this.syncLabel==='RECOVERY WAIT'?{title:'GLD WAITING',detail:'Idle connection recovery',color:0x79562c}:{title:'GLD DEGRADED',detail:'AH-Net paused',color:0x79562c}
-    if(this.sceneWriteBusy||this.serviceMode==='store_running') return {title:'GLD BUSY',detail:'Scene write',color:0x79562c}
-    if(this.syncLabel?.startsWith('SYNC ')&&!['SYNC FAILED','SYNC PAUSED','SYNC RETRY','SYNC DISABLED'].includes(this.syncLabel)) return {title:'GLD SYNC',detail:this.syncLabel.replace('SYNC ',''),color:0x245e91}
-    if(this.unverifiedTargets.size||this.stripPending().size||this.muteWriteAt.size)return {title:'GLD CHECK',detail:(this.expiredInputs.size||[...this.stripPending().values()].some(p=>p.expired))?'Unverified fader position':'Command verification pending',color:0x79562c}
-    if(this.syncLabel==='SYNCED'&&this.lastFullSyncAt) {
-      const age=Math.max(0,Math.floor((Date.now()-this.lastFullSyncAt)/1000))
-      // Last readback is not a continuous heartbeat or proof of scene identity.
-      if(this.persistentLive())return {title:'GLD READY',detail:`${this.lastSyncCoverage} · live heartbeat`,color:0x247449}
-      return {title:age<60?'GLD SYNCED':'GLD LAST SYNC',detail:`${this.lastSyncCoverage} · ${age<60?age+'s':Math.floor(age/60)+'m'}`,color:age<60?0x247449:0x79562c}
-    }
-    return {title:'GLD CONNECTED',detail:this.syncLabel??'NOT SYNCED',color:0x79562c}
-  }
-  private publishHealth():void {
-    const h=this.getMixerHealth();const key=JSON.stringify([h,this.lastSyncCoverage??'—']);if(key===this.lastHealthKey)return;this.lastHealthKey=key;this.setVariableValues?.({gld_health_status:h.title,gld_health_detail:h.detail,gld_last_sync_coverage:this.lastSyncCoverage??'—'});this.checkFeedbacks?.('mixer_health','mixer_offline','scene_undo_state','operation_progress');if(h.title!==this.lastHealthTitle){this.lastHealthTitle=h.title;this.checkFeedbacks?.('operation_progress')}
-  }
-  requestHealthRefresh():void {
-    if(!this.isMixerOnline()||!this.config.protectedReadback||!this.config.enableExperimentalRead||!this.config.confirmExperimentalRead||this.ahnetLocked){this.log('warn','DEV166 health refresh unavailable: offline, disabled, or locked');return}
-    this.queueSceneRefresh(250)
-  }
-  logProductionSummary(reason='manual'):void {
-    const p=this.productionStats(); const uptimeMs=p.uptimeMs+(p.connectedAt?Date.now()-p.connectedAt:0)
-    this.log('info',`DEV166 HEALTH ${reason} ${JSON.stringify({...p,connectedAt:undefined,uptimeMs,faderCurrentlyUnverified:(this.unverifiedTargets?.size??0)+this.stripPending().size,meanFullSyncMs:p.syncFull?Math.round(p.syncMs/p.syncFull):null})}`)
-  }
-  // Only an established, truly idle peer FIN can be auto-recoverable.
-  // The transport marks it durably; legacy and other faults must remain manual.
-  private recoveryRunning=false
-  private autoRecoveryAttemptKey=''
-  private nextAutoRecoveryCheck=0
-  private readonly autoRecoveryStableMs=60000
-  private autoRecoveryEnabled():boolean {
-    return !!(this.config?.protectedReadback&&this.config.autoConnectReadback&&this.config.enableExperimentalRead&&this.config.confirmExperimentalRead);
-  }
-  private idleRecoveryState():ReturnType<typeof protectedState>|undefined {
-    if(!this.autoRecoveryEnabled())return;
-    try{const host=this.config.host,state=protectedState(host);if(recoverableIdleFault(state)&&!pendingSceneWrite(host)&&this.autoRecoveryAttemptKey!==host+':'+state.idleRecoveryAt)return state}catch{/* unreadable recovery data is not eligible */}
-    return;
-  }
-  private protectedPauseLabel():string {return this.recoveryRunning||this.idleRecoveryState()?'RECOVERY WAIT':'AH-NET PAUSED'}
-  private recoveryReady():boolean {
-    return !!(this.config?.protectedReadback&&this.isMixerOnline()&&!this.sceneWriteBusy&&!this.ahnetRunning&&!this.liveProbeBusy&&!this.muteCommandTokens.size&&this.serviceMode==='recall');
-  }
-  private async maybeAutoRecover():Promise<void> {
-    const now=Date.now();
-    if(!this.ahnetLocked||this.recoveryRunning||!this.recoveryReady()||now<this.nextAutoRecoveryCheck)return;
-    this.nextAutoRecoveryCheck=now+2000;
-    const state=this.idleRecoveryState();
-    if(!state||state.idleRecoveryAt===undefined||now-Math.max(state.idleRecoveryAt,this.productionStats().connectedAt)<this.autoRecoveryStableMs)return;
-    const host=this.config.host;this.autoRecoveryAttemptKey=host+':'+state.idleRecoveryAt;
-    await this.performProtectedRecovery(state.fault!,state.idleRecoveryAt);
-  }
-  private async performProtectedRecovery(expected:string,automaticIdleAt?:number):Promise<void> {
-    if(this.recoveryRunning)return;this.recoveryRunning=true;
-    const config=this.config,host=config.host,socket=this.socket;
-    const valid=()=>this.config===config&&this.socket===socket&&this.recoveryReady()&&!pendingSceneWrite(host);
-    let cleared=false;
-    try {
-      if(!valid())throw new Error('Recovery invalidated or scene write pending');
-      await this.closePersistent();if(!valid())throw new Error('Recovery invalidated after transport close');
-      clearProtectedFault(host,expected,valid,automaticIdleAt);cleared=true;
-      this.openPersistentOwner(host);this.ahnetLocked=false;if(automaticIdleAt===undefined)this.lastEstablishedLoss=0;
-      this.namesReadThisConnection=false;this.invalidateDerivedState();
-      this.publishSyncLabel('RECOVERY QUEUED');
-      this.log('warn',`DEV197 ${automaticIdleAt===undefined?'explicit':'automatic idle FIN'} recovery: ${expected}; full cooldown retained, no automatic scene write or command replay`);
-      this.queueSceneRefresh(35000);this.publishHealth();
-    } catch(e) {
-      // If re-opening failed after the durable clear, require inspection rather than repeatedly attempting an owner.
-      if(cleared&&this.config===config){this.ahnetLocked=true;try{suspendHost(host,'DEV197 recovery setup failed: '+String(e))}catch{/* preserve local block */}}
-      this.log('warn','DEV197 recovery blocked: '+String(e));
-      if(this.config===config&&this.isMixerOnline())this.publishSyncLabel('AH-NET PAUSED');
-    } finally {this.recoveryRunning=false;this.publishHealth()}
-  }
-  async recoverProtection(confirmation:string):Promise<void> {
-    if(confirmation.trim()!=='RECOVER'||this.recoveryRunning||!this.recoveryReady()||Date.now()-this.productionStats().connectedAt<60000){this.log('warn','DEV188 recovery blocked: type RECOVER, ensure console stable and MIDI connected 60s, finish operations');return}
-    try{const host=this.config.host,state=protectedState(host);if(pendingSceneWrite(host))throw new Error('Unverified scene write; inspect saved scene and recovery record first');if(!state.fault){this.log('info','DEV188 no persistent fault to clear');return}if(state.fault.includes('write not independently verified'))throw new Error('Scene write fault requires manual inspection')
-      await this.performProtectedRecovery(state.fault);
-    }catch(e){this.log('warn','DEV188 recovery blocked: '+String(e))}
-  }
-  private closeProductionConnection(reason:string):void { const p=this.productionStats(); if(p.connectedAt){p.uptimeMs+=Date.now()-p.connectedAt;p.connectedAt=0;if(reason==='disconnect')p.disconnects++;this.logProductionSummary(reason)} }
-  private syncLabel = 'NOT SYNCED'
-  getSyncLabel(): string { return this.syncLabel }
-  private publishSyncLabel(label: string): void { this.syncLabel=label; this.setVariableValues({gld_recall_sync_label:label}); this.checkFeedbacks('operation_progress');this.publishHealth() }
-  private ahnetAttempts = 0
-  private ahnetFailures = 0
-  private ahnetRetryAfter = 0
-  private readonly ahnetCooldownMs = 3000
-  private get fastSyncCooldownMs():number { return this.persistentLive()?0:Math.max(1500,this.recallSettleMs()) }
-  private recallSettleMs():number { return normalizeRecallDelay(this.config?.recallSettleMs) }
-  private dev53RetryTimer?: ReturnType<typeof setTimeout>
-  private sceneRefreshTimer?: ReturnType<typeof setTimeout>
-  private pendingResyncChannels = new Set<number>()
-  private refreshRequestEpoch = 0
-  private ahnetLastAttemptAt = 0
-  private ahnetLocked = false
-  // Observed with physical GLD input faders at -inf:
-  // CH37 0x1D00, CH40 0x2298, CH38 0x0000 / 0x26AA.
-  // This is an empirically bounded bottom band, NOT a documented
-  // manufacturer-wide protocol guarantee. Reject the unmeasured gap.
-  private isObservedBottomRaw(raw: number): boolean {
-    return raw >= 0 && raw <= 0x26AA
-  }
-
-  private ahnetRaw = new Map<number, number>()
-  // Read-only initialization cache: never authorizes relative MIDI writes.
-  private initializedFaders = new Map<number, { midi: number; readAt: number }>()
-  private cacheEpoch = 0
-  private snapshotGeneration = 0
-  private proactiveFaderTimer?:ReturnType<typeof setTimeout>
-  private expiredInputs=new Set<number>()
-  private clearProactiveFaderTimer():void{if(this.proactiveFaderTimer)clearTimeout(this.proactiveFaderTimer);this.proactiveFaderTimer=undefined}
-  private scheduleFaderVerification():void { /* timeout path queues only fields lacking MIDI feedback */ }
-  private pendingWriteAt = new Map<number, number>()
-  // A command target is diagnostic only until a NEW read-only snapshot verifies it.
-  private unverifiedTargets = new Map<number, { midi: number; sentAt: number; verificationQueued?:boolean }>()
-  private pendingWriteTraceCount = new Map<number, number>()
-  // Do not trust an unacknowledged outgoing MIDI write. After this timeout,
-  // allow a NEW read-only AH-Net snapshot, never a blind repeat of the write.
-  private readonly writeFeedbackTimeoutMs = 3000
-  private ahnetDecoded = new Map<number, number | undefined>()
-  private ahnetReadingTimes = new Map<number, number>()
-  private ahnetStaleTimer?: ReturnType<typeof setInterval>
-
-  // Current MIDI fader positions, 0–127.
-  private faderPositions = new Map<number, number>()
-  // Only incoming MIDI feedback can confirm a position for relative adjustments.
-  private confirmedFaders = new Set<number>()
-  // Locally commanded positions, used for consecutive relative actions.
-  // These are estimates, not mixer acknowledgements.
-  private commandedFaders = new Map<number, { midi: number; at: number }>()
-  private midiFeedbackAt = new Map<number, number>()
-
-  // Incoming MIDI parser state.
-  private midiBuffer: number[] = []
-  private midiStatus = 0
-  private nrpnChannel: number | undefined
-  private nrpnParameter: number | undefined
-  private inSysEx = false
-
-  constructor(internal: unknown) {
-    super(internal)
-  }
-
-  async init(config: ModuleConfig): Promise<void> {
-    this.stopping = false
-    this.reconnectFailures = 0
-    this.ahnetAttempts = 0
-    this.ahnetFailures = 0
-    this.ahnetRetryAfter = 0
-    this.ahnetLastAttemptAt = 0
-    this.ahnetLocked = false
-    this.ahnetRaw.clear()
-    this.initializedFaders.clear()
-    this.ahnetDecoded.clear()
-    this.ahnetReadingTimes.clear()
-
-    if (this.ahnetStaleTimer) {
-      clearInterval(this.ahnetStaleTimer)
-    }
-
-    this.ahnetStaleTimer = setInterval(() => this.maintainMixerState(), 1000)
-
-    this.clearServiceArm()
-    if(!this.sceneWriteBusy&&this.serviceMode!=='copy_failed'){this.selectedCopySource=0;this.selectedCopyDestination=0;this.copyTargets=[]}
-    this.config = normalizeConfig(config)
-
-    this.updateActions()
-    this.updateFeedbacks()
-    this.updatePresets()
-    this.updateVariableDefinitions()
-    this.publishServiceLabels()
-    this.publishUndo();this.connect()
-  }
-
-  private maintainMixerState():void {
-    const now=Date.now()
-    for(const channel of [...this.pendingWriteAt.keys()])this.expireUnconfirmedWrite(channel)
-    for(const key of this.stripPending().keys())this.expireStripWrite(key)
-    let muteExpired=false
-    for(const [key] of this.muteStates){const [kind,index]=key.split(':');if(this.getMuteState(kind as SyncKind,Number(index))===undefined){this.invalidateOneMute(kind as SyncKind,Number(index));muteExpired=true}}
-    if(muteExpired)this.reportMuteCoverage('observed state expired')
-    for(const [channel,snapshot] of this.initializedFaders)if(!this.persistentLive()&&now-snapshot.readAt>=OBSERVED_STATE_MS){
-      this.initializedFaders.delete(channel);this.relativeTargets.delete(channel);this.syncedDb.delete(channel)
-      this.setVariableValues({[`input_${channel}_sync_status`]:'AH-Net snapshot expired; awaiting fresh position',[`input_${channel}_live_db`]:'unknown',[`input_${channel}_midi_known`]:'unknown'});this.updateFaderKnownCount()
-    }
-    for(const [channel,timestamp] of this.ahnetReadingTimes)if(!this.persistentLive()&&now-timestamp>=OBSERVED_STATE_MS){
-      this.setVariableValues({[`input_${channel}_status`]:'stale',[`input_${channel}_midi_preview`]:'stale',[`input_${channel}_midi_difference`]:'unknown'});this.ahnetReadingTimes.delete(channel)
-    }
-    for(const [key,observation] of this.observedStripMidi)if(observation.source==='AH-Net'&&!this.persistentLive()&&now-observation.at>=OBSERVED_STATE_MS){this.observedStripMidi.delete(key);this.confirmedDcaPositions.delete(key)}
-    if(this.ahnetLocked)void this.maybeAutoRecover();
-    // Re-arm only existing queued work if a busy transition consumed its timer.
-    if(!this.sceneRefreshTimer&&(this.pendingFull||this.pendingNames||this.pendingFields.size))this.wakeReadScheduler();
-    this.publishHealth()
-    if(this.isMixerOnline()&&now-this.lastSummaryAt>=1800000){this.lastSummaryAt=now;this.logProductionSummary('periodic')}
-  }
-
-  private updateFaderKnownCount(): void {
-    const now = Date.now()
-    let snapshotKnown = 0
-    for (const [channel, entry] of this.initializedFaders) {
-      if (!this.confirmedFaders.has(channel) && !this.commandedFaders.has(channel) && (this.persistentLive()||now - entry.readAt < OBSERVED_STATE_MS)) snapshotKnown++
-    }
-    const midiKnown = this.confirmedFaders.size
-    const commandedKnown = [...this.commandedFaders.keys()].filter((channel) => !this.confirmedFaders.has(channel)).length
-    const known = midiKnown + snapshotKnown
-    const syncState = this.ahnetLocked
-      ? `partial (${known}/48); AH-Net recovery paused`
-      : known === 0 && commandedKnown===0
-        ? 'not synchronized'
-        : `${known}/48 verified (${midiKnown} MIDI, ${snapshotKnown} AH-Net); ${commandedKnown} commanded pending`
-
-    this.setVariableValues({
-      gld_faders_known: String(known),
-      gld_sync_state: syncState,
-    })
-  }
-
-  private invalidatePendingSceneSelection(): void {
-    if (this.sceneWriteBusy) return
-    if(['fade_select','fade_duration','fade_custom'].includes(this.serviceMode))this.cancelFade();
-    if (this.serviceMode === 'store_select' || this.serviceMode === 'store_confirm') this.cancelStoreSelection()
-    else if (this.serviceMode?.startsWith('copy_')&&this.serviceMode!=='copy_failed') { this.cancelServiceWorkflow(); this.selectedCopySource=0; this.selectedCopyDestination=0; this.publishSelection() }
-  }
-
-  private resetMidiState(preserveIncomingMidiParser = false): void {
-    this.invalidatePendingSceneSelection()
-    // On GLD-originated Program Change, retain the incoming Bank Select and
-    // running MIDI status until the parsed scene has been recorded. Every
-    // disconnect, reconnect and locally requested recall starts a new epoch.
-    if (!preserveIncomingMidiParser) {
-      this.clearSceneRequestTimer()
-      // Never carry a potentially stale last-scene indication over a reconnect.
-      // A locally initiated recall will replace this immediately after transmission.
-      this.publishLastSceneForButtons(undefined, 'unknown')
-      this.sceneTracker.reset()
-      this.publishSceneState()
-    }
-    this.stopAllFaderHolds()
-    // A pre-recall AH-Net reading must never authorize a post-recall move.
-    this.ahnetRaw.clear()
-    this.ahnetDecoded.clear()
-    this.ahnetReadingTimes.clear()
-    this.cacheEpoch++
-    this.sceneReadSession?.close()
-    this.invalidateChannelNames()
-    if(this.activeFastSync){this.productionStats().syncCancelled++;this.activeFastSync.cancel();this.activeFastSync=undefined;this.log('info','DEV139 obsolete read-only synchronization cancelled')}
-    this.publishSyncLabel(this.ahnetLocked?this.protectedPauseLabel():!this.config?.protectedReadback?'MIDI ONLY':'NOT SYNCED')
-    this.initializedFaders.clear()
-    this.syncedDb.clear()
-    this.relativeTargets.clear()
-    this.pendingResyncChannels.clear();this.pendingFields.clear();this.activeFields.clear();this.pendingFull=false;this.pendingNames=false;this.readNotBefore=0
-    this.clearProactiveFaderTimer();this.expiredInputs?.clear();this.pendingWriteAt.clear()
-    this.stripPending().clear()
-    this.lastFullSyncAt=0;this.lastSyncCoverage="—";this.clearUndoArm();this.publishUndo();this.publishHealth()
-    this.unverifiedTargets.clear()
-    this.snapshotGeneration++
-    this.refreshRequestEpoch++
-    if (this.sceneRefreshTimer) { clearTimeout(this.sceneRefreshTimer); this.sceneRefreshTimer = undefined }
-    this.faderPositions.clear()
-    // Dev52: invalidate non-input strip positions on every reset, including
-    // MIDI TCP reconnects. Otherwise Main/SUB could use pre-disconnect levels.
-    const invalidatedStripCount = this.observedStripMidi.size
-    this.observedStripMidi.clear()
-    this.confirmedDcaPositions.clear()
-    this.muteStates.clear()
-    this.muteMidiAt.clear();this.muteReadAt.clear();this.muteWriteAt.clear()
-    this.muteCommandTokens.clear()
-    this.setVariableValues({gld_ahnet_state_16b4:'unknown'})
-    const muteReset: Record<string, string> = {}
-    for (let i=1;i<=48;i++) muteReset[`input_${i}_mute`] = 'unknown'
-    for (let i=1;i<=16;i++) muteReset[`dca_${i}_mute`] = 'unknown'
-    muteReset['main_1_mute'] = 'unknown'
-    muteReset['sub_1_mute'] = 'unknown'
-    this.setVariableValues(muteReset)
-    this.checkFeedbacks('mute_state','channel_display')
-    this.reportMuteCoverage('reset')
-    if (this.dev53RetryTimer) { clearTimeout(this.dev53RetryTimer); this.dev53RetryTimer = undefined }
-    this.log('info', `DEV52 strip cache INVALIDATED on reset (${invalidatedStripCount} positions); Main/SUB require fresh AH-Net snapshot or incoming MIDI feedback`)
-    this.commandedFaders.clear()
-    this.confirmedFaders.clear()
-    this.midiFeedbackAt.clear()
-    this.updateFaderKnownCount()
-    this.setVariableValues({
-      gld_sync_state: 'not synchronized',
-    })
-    if (!preserveIncomingMidiParser) {
-      this.midiBuffer = []
-      this.midiStatus = 0
-      this.inSysEx = false
-    }
-    this.nrpnChannel = undefined
-    this.nrpnParameter = undefined
-
-    const updates: Record<string, string> = {}
-
-    for (let channel = 1; channel <= 48; channel++) {
-      updates[`input_${channel}_midi_known`] = 'unknown'
-      updates[`input_${channel}_live_db`] = 'unknown'
-      updates[`input_${channel}_midi_difference`] = 'unknown'
-      updates[`input_${channel}_sync_status`] = 'not synchronized'
-    }
-
-    this.setVariableValues(updates)
-    this.log('info', 'MIDI cache cleared: all input fader positions unknown')
-  }
-
-  private persistentOwner?:{host:string;engine:ReturnType<typeof attachPersistent>};
-  private persistentCloseJob:Promise<void>=Promise.resolve();
-  private storeWarmup?:AbortController;
-  private persistentLive():boolean{return !!this.persistentOwner&&this.persistentOwner.host===this.config?.host&&persistentHealthy(this.config.host)&&!this.ahnetLocked}
-  private async closePersistent():Promise<void>{
-    this.storeWarmup?.abort();this.storeWarmup=undefined;
-    const owner=this.persistentOwner;this.persistentOwner=undefined;
-    if(owner){
-      // Mark this as a deliberate close synchronously, before a peer FIN can
-      // be delivered for a board shutdown whose MIDI link closed first.
-      const old=this.persistentCloseJob;const closing=owner.engine.close().catch(e=>this.log('warn','DEV197 intentional close '+String(e)));
-      this.persistentCloseJob=old.then(()=>closing).then(()=>detachPersistent(owner.host,owner.engine)).catch(e=>this.log('warn','DEV189 close '+String(e)));
-    }
-    await this.persistentCloseJob;
-  }
-  private openPersistentOwner(host:string):void{
-    if(!this.config.protectedReadback)return;
-    const config=this.config;let engine:ReturnType<typeof attachPersistent>;const syncFields=new Map(syncPlan(Array.from({length:48},(_,i)=>i+1),!!config.enableMixMixerReadback,config.mainMixIndex??0,config.subMixIndex??0).map(f=>[`${f.name}:${f.parameter}`,f]));const nameFields=new Set(channelNamePlan().flatMap(o=>o.fields.map(f=>`${o.name}:${f.parameter}`)));
-    engine=attachPersistent(host,m=>this.log(m.includes('VALUE NOT AVAILABLE')?'warn':'debug',m),reason=>{
-      if(this.persistentOwner?.engine!==engine)return;this.storeWarmup?.abort();this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel(this.protectedPauseLabel());this.log('warn','DEV197 persistent AH-Net fault: '+reason+'; '+(this.syncLabel==='RECOVERY WAIT'?'eligible idle FIN; wait for stable MIDI':'manual recovery required')+'; no automatic write retry');this.publishHealth();
-    },(name,p,value,at,changed)=>{
-      if(this.persistentOwner?.engine!==engine||this.config!==config||!this.isMixerOnline()||this.ahnetLocked)return;
-      if(changed)this.noteStoreMovement('AH-Net '+name+' '+p.toString(16));
-      // Do not re-authorize a pre-recall snapshot while the console is still settling.
-      if(this.pendingFull||this.readNotBefore>Date.now())return;
-      const f=syncFields.get(`${name}:${p}`);if(f){this.applyVerifiedField(f,validSyncValue(f,value)?value.readUIntBE(0,f.width):undefined,at);return}
-      if(changed&&this.namesReadThisConnection&&config.autoChannelNames&&nameFields.has(`${name}:${p}`)){this.pendingNames=true;this.wakeReadScheduler()}
-    },()=>this.persistentOwner?.engine===engine&&this.config===config&&!this.stopping&&!this.recoveryRunning&&!this.sceneWriteBusy&&!this.ahnetRunning&&!this.liveProbeBusy&&!this.muteCommandTokens.size&&this.serviceMode==='recall'&&!pendingSceneWrite(host));this.persistentOwner={host,engine};
-  }
-  // Warm only the mapped Store fields, one bounded group at a time. This is a
-  // one-time subscription setup, not polling. Operator transactions run between groups.
-  private warmStoreState():void{
-    if(this.storeWarmup||!this.persistentOwner||!this.config.enableServicePartialStore||!this.persistentLive())return;
-    const controller=new AbortController();this.storeWarmup=controller;const config=this.config,owner=this.persistentOwner;
-    const valid=()=>!controller.signal.aborted&&!this.stopping&&this.config===config&&this.persistentOwner===owner&&this.isMixerOnline()&&!this.ahnetLocked;
-    void (async()=>{try{const plan=storeSnapshotObjects();const start=Date.now();this.log('info','DEV189 preparing mapped Store subscription image (once per connection)');
-      for(const o of plan)for(let i=0;i<o.fields.length;i+=32){while(valid()&&(this.sceneWriteBusy||this.ahnetRunning||this.liveProbeBusy||this.serviceMode!=='recall'||this.pendingFull||this.pendingFields.size))await new Promise(r=>setTimeout(r,100));if(!valid())return;const reader=protectedReader(config.host,m=>this.log('debug',m),MIXER_LIMITS,true);try{await reader.readMany([{name:o.name,fields:o.fields.slice(i,i+32)}],valid,()=>{})}finally{reader.close()}await new Promise(r=>setTimeout(r,0))}
-      if(valid())this.log('info',`DEV189 mapped Store subscription setup complete; coverage=${persistentCoverage(config.host)} elapsedMs=${Date.now()-start}`);
-    }catch(e){if(valid())this.log('warn','DEV189 Store preparation stopped: '+String(e))}})();
-  }
-  private connectGeneration=0
-  private lastEstablishedLoss=0
-  private midiCloseJob:Promise<void>=Promise.resolve()
-  private async closeMidi():Promise<void>{
-    const socket=this.socket;this.socket=undefined;
-    if(socket){const previous=this.midiCloseJob;this.midiCloseJob=previous.then(async()=>{if(socket.destroyed)return;await new Promise<void>(resolve=>{let timer:ReturnType<typeof setTimeout>;const done=()=>{clearTimeout(timer);resolve()};socket.once('close',done);timer=setTimeout(()=>socket.destroy(),1500);if(socket.connecting||!socket.writable)socket.destroy();else socket.end()})})}
-    await this.midiCloseJob;
-  }
-  private async connect():Promise<void>{
-    if(this.stopping)return;const generation=++this.connectGeneration;
-    if(this.reconnectTimer){clearTimeout(this.reconnectTimer);this.reconnectTimer=undefined}
-    this.closeProductionConnection('connection reset');this.finishStoreWatch('connection reset');this.stopAllFaderHolds();
-    this.resetMidiState();this.namesReadThisConnection=false;
-    if(this.verifiedCatalog?.host===this.config.host){this.publishChannelNames('CACHED — awaiting connection refresh');}
-    else{this.namesPublished=false;this.publishChannelNames('NOT READ',channelNameValues());}
-    await this.closePersistent();await this.closeMidi();if(this.stopping||generation!==this.connectGeneration)return;
-    const host=this.config.host,port=Number(this.config.port)||51325;
-    if(!net.isIPv4(host)){this.updateStatus(InstanceStatus.BadConfig,'Enter the mixer IPv4 address');this.setVariableValues({gld_connection_state:'not configured',gld_sync_state:'not synchronized'});return}
-    try{this.openPersistentOwner(host)}catch(e){this.ahnetLocked=true;this.log('error','DEV189 persistent owner unavailable '+String(e))}
-    if(port===51321){this.updateStatus(InstanceStatus.BadConfig,'MIDI port must not be AH-Net 51321');return}
-    const socket=new net.Socket();let established=false;let rxChunks=0;let verificationChunks=0;
-    socket.setKeepAlive(true,10000);this.socket=socket;this.updateStatus(InstanceStatus.Connecting);
-    this.setVariableValues({gld_connection_state:'connecting',gld_sync_state:'not synchronized'});socket.setTimeout(5000);
-    socket.on('data',(data:Buffer)=>{if(this.socket!==socket||this.stopping)return;if(rxChunks++<100||((this.pendingWriteAt.size||this.stripPending().size||this.muteWriteAt.size)&&verificationChunks++<200))this.log('debug',`DEV185 MIDI RX bytes=${data.length} hex=${data.subarray(0,128).toString('hex')}`);this.observeStoreMidi(data);this.handleIncomingMidi(data)});
-    socket.on('connect',()=>{if(this.socket!==socket||this.stopping)return;established=true;socket.setTimeout(0);this.reconnectFailures=0;
-      const stats=this.productionStats();stats.connectedAt=Date.now();stats.connections++;this.lastSummaryAt=Date.now();try{this.ahnetLocked=(!!this.config.protectedReadback&&!this.persistentOwner)||!!protectedState(host).fault||!!pendingSceneWrite(host)}catch{this.ahnetLocked=true}this.publishHealth();
-      this.updateStatus(InstanceStatus.Ok);this.setVariableValues({gld_connection_state:'connected',gld_sync_state:'not synchronized'});this.log('info',`DEV186 MIDI CONNECTED ${host}:${port}; local=${socket.localAddress}:${socket.localPort}; remote=${socket.remoteAddress}:${socket.remotePort}; AH-Net ${this.config.protectedReadback?'protected':'OFF'}`);
-      if(this.ahnetLocked)this.publishSyncLabel(this.protectedPauseLabel());
-      if(this.config.protectedReadback&&this.config.autoConnectReadback&&this.config.enableExperimentalRead&&this.config.confirmExperimentalRead){this.log('info','DEV182 startup read queued after 15s');this.queueSceneRefresh(15000)}
-      else if(this.config.autoChannelNames&&this.canScheduleReads()){this.queueChannelNames()}
-    });
-    socket.on('timeout',()=>socket.destroy(new Error('GLD connection timed out')));
-    socket.on('error',err=>this.log('warn',`DEV182 MIDI ERROR ${err.message}`));
-    socket.on('close',()=>{if(this.socket!==socket||this.stopping)return;
-      const active=this.sceneWriteBusy||this.ahnetRunning||this.liveProbeBusy;const repeated=this.lastEstablishedLoss>0&&Date.now()-this.lastEstablishedLoss<300000;
-      this.invalidateUndo();this.closeProductionConnection('disconnect');void this.closePersistent();this.resetMidiState();this.publishSyncLabel('OFFLINE');this.setVariableValues({gld_connection_state:'disconnected',gld_sync_state:'not synchronized'});
-      if(established){this.lastEstablishedLoss=Date.now();
-        if(active||repeated){this.ahnetLocked=true;try{suspendHost(host,active?'unexpected established MIDI disconnect during active operation':'repeated established MIDI disconnect')}catch(e){this.log('warn','DEV188 persistent latch unavailable '+String(e))}this.log('warn','DEV188 CIRCUIT_BREAKER: MIDI loss during operation or repeated loss; no automatic reconnect');this.updateStatus(InstanceStatus.ConnectionFailure,'Automatic reconnect disabled: '+(active?'connection lost during an active operation':'repeated disconnects')+'. Inspect the mixer and any pending scene writes, then disable and re-enable this connection. For a safe readback-only latch, use the ADMIN recovery action after 60 seconds of stable MIDI; pending scene writes require inspection.');return}
-        try{const state=protectedState(host);if(pendingSceneWrite(host)||(state.fault&&!recoverableIdleFault(state))){this.log('warn','DEV188 reconnect blocked: existing protection or unverified scene');this.updateStatus(InstanceStatus.ConnectionFailure,'Automatic reconnect disabled by scene/readback protection. Inspect the mixer and recovery records (see Help), then disable and re-enable this connection. For a safe readback-only latch, use the ADMIN recovery action after 60 seconds of stable MIDI; pending scene writes require inspection.');return}}catch(e){this.log('warn','DEV188 reconnect blocked: '+String(e));this.updateStatus(InstanceStatus.ConnectionFailure,'Automatic reconnect disabled: recovery records could not be read. Inspect logs and recovery files before restarting the connection.');return}
-        this.log('warn','DEV188 idle MIDI disconnect: one cautious reconnect after 35 seconds; mixer cache invalidated');
-        this.updateStatus(InstanceStatus.ConnectionFailure,'Mixer disconnected; retrying in 35 seconds.');
-        this.reconnectTimer=setTimeout(()=>{this.reconnectTimer=undefined;if(!this.stopping&&this.socket===socket)void this.connect()},35000);return;
-      }
-      // Refused/timed-out MIDI connections are not established-session faults.
-      // Cap the exponent as well as the delay, so indefinite retries cannot overflow.
-      const delay=Math.min(60000,5000*2**this.reconnectFailures);
-      this.reconnectFailures=Math.min(4,this.reconnectFailures+1);
-      this.updateStatus(InstanceStatus.ConnectionFailure,`Mixer unavailable; retrying in ${delay/1000} seconds (up to 60 seconds between attempts).`);
-      this.log('info',`Initial MIDI connect retry in ${delay}ms`);
-      this.reconnectTimer=setTimeout(()=>{this.reconnectTimer=undefined;if(!this.stopping&&this.socket===socket)void this.connect()},delay);
-    });
-    try{socket.connect(port,host)}catch(e){socket.destroy(e instanceof Error?e:new Error(String(e)))}
-  }
-
-  private getConnectedSocket(): Socket | undefined {
-    const socket = this.socket
-
-    if (
-      !socket ||
-      !socket.writable ||
-      !socket.readable ||
-      socket.pending ||
-      socket.connecting ||
-      socket.destroyed
-    ) {
-      this.log('warn', 'GLD is not connected; command not sent')
-      return undefined
-    }
-
-    return socket
-  }
-
-  private getMidiChannel(): number | undefined {
-    const midiChannel = Number(this.config.midiChannel)
-
-    if (
-      !Number.isInteger(midiChannel) ||
-      midiChannel < 1 ||
-      midiChannel > 16
-    ) {
-      this.log('error', 'MIDI channel must be between 1 and 16')
-      return undefined
-    }
-
-    return midiChannel
-  }
-
-  private validInput(channel: number): boolean {
-    if (!Number.isInteger(channel) || channel < 1 || channel > 48) {
-      this.log('error', 'Input channel must be between 1 and 48')
-      return false
-    }
-
-    return true
-  }
-
-  recallScene(scene: number): void {
-    // Never recall a destination with an unresolved upload, even after restart.
-    if(this.config.protectedSceneCopy || this.config.host){try{if(pendingSceneWrite(this.config.host)?.destination===scene){this.log('error','DEV187 recall blocked: destination has unresolved scene write');return}}catch(e){this.log('error','DEV187 recall blocked: unreadable scene recovery record '+String(e));return}}
-
-    if (this.sceneWriteBusy || this.serviceMode === 'store_running' || this.serviceMode === 'store_failed' || this.serviceMode === 'copy_failed' || this.serviceMode.startsWith('fade_')) { this.log('warn','DEV139 recall blocked during scene write or unacknowledged Store failure'); return }
-    if (!Number.isInteger(scene) || scene < 1 || scene > 500) {
-      this.log('error', 'Scene number must be between 1 and 500')
-      return
-    }
-
-    if(this.undoUntil){this.clearUndoArm();this.publishUndo()}
-    const socket = this.getConnectedSocket()
-    const midiChannel = this.getMidiChannel()
-
-    if (!socket || midiChannel === undefined) return
-
-    const bank = Math.floor((scene - 1) / 128)
-    const program = (scene - 1) % 128
-
-    const ccStatus = 0xb0 | (midiChannel - 1)
-    const pcStatus = 0xc0 | (midiChannel - 1)
-
-    const message = Buffer.from([
-      ccStatus, 0x00, bank,
-      pcStatus, program,
-    ])
-
-    // Invalidate cached positions before sending the recall.
-    // Relative fader adjustments must not use pre-recall levels.
-    this.resetMidiState()
-    this.observedStripMidi.clear()
-    this.confirmedDcaPositions.clear()
-
-    // Mark pending before the write so a very fast incoming GLD response cannot
-    // be overwritten by a later local status update.
-    this.requestSceneTracking(scene)
-    try {
-      // A successful local write queues the scene recall. This makes the
-      // Stream Deck respond immediately even when the GLD sends no MIDI echo.
-      // Connection errors reset this indicator; it is deliberately not called
-      // 'confirmed' or used to validate a saved scene.
-      socket.write(message)
-      this.publishLastSceneForButtons(scene, 'sent')
-    } catch (error) {
-      this.log('error', `GLD scene ${scene} write rejected: ${error instanceof Error ? error.message : String(error)}`)
-      this.publishLastSceneForButtons(undefined, 'unknown')
-      return
-    }
-    // Do not depend on the console echoing Program Change back to Companion.
-    // The locally initiated recall must also schedule its own read-only refresh.
-    if (this.config.autoSceneReadback && this.config.enableExperimentalRead && this.config.confirmExperimentalRead) {
-      this.queueSceneRefresh(this.recallSettleMs())
-    }else if(!this.ahnetLocked&&this.config.protectedReadback){this.publishSyncLabel('AUTO SYNC OFF')}
-
-    this.productionStats().recalls++
-    this.log(
-      'info',
-      `GLD scene ${scene} recall sent (bank ${bank}, program ${program}); fader cache cleared`
-    )
-  }
-
-  sendMute(channel: number, mute: boolean): void {
-    if (this.serviceMode === 'store_running') return
-    if (!this.validInput(channel)) return
-
-    const socket = this.getConnectedSocket()
-    const midiChannel = this.getMidiChannel()
-
-    if (!socket || midiChannel === undefined) return
-
-    const status = 0x90 | (midiChannel - 1)
-    const note = 0x20 + channel - 1
-    const velocity = mute ? 0x7f : 0x3f
-
-    socket.write(Buffer.from([
-      status, note, velocity,
-      status, note, 0x00,
-    ]))
-
-    this.log(
-      'info',
-      `${mute ? 'Mute' : 'Unmute'} command sent for input ${channel}`
-    )
-  }
-
-  // GLD MIDI/TCP protocol v1.4: FX send 00-07, FX return 08-0F, DCA 10-1F.
-  // These controls deliberately do not modify input-channel synchronization state.
-  private getExtraStripNote(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number): number | undefined {
-    const limit = kind === 'mix' ? 20 : kind === 'dca' ? 16 : 8
-    if (!Number.isInteger(index) || index < 1 || index > limit) {
-      this.log('error', `Invalid ${kind} number ${index}`)
-      return undefined
-    }
-    return (kind === 'mix' ? 0x60 : kind === 'dca' ? 0x10 : kind === 'fxReturn' ? 0x08 : 0x00) + index - 1
-  }
-
-  sendNamedOutputMute(output: 'main' | 'sub', mute: boolean): void {
-    const index = output === 'main' ? this.config.mainMixIndex : this.config.subMixIndex
-    if (!Number.isInteger(index) || !index || index < 1 || index > 20) {
-      this.log('warn', `${output.toUpperCase()} output not mapped. Set a verified MIDI mix number in module configuration.`)
-      return
-    }
-    this.sendExtraMute('mix', index, mute)
-  }
-
-  sendNamedOutputFader(output: 'main' | 'sub', level: string): void {
-    const index = output === 'main' ? this.config.mainMixIndex : this.config.subMixIndex
-    if (!Number.isInteger(index) || !index || index < 1 || index > 20) {
-      this.log('warn', `${output.toUpperCase()} output not mapped. Set a verified MIDI mix number in module configuration.`)
-      return
-    }
-    this.sendExtraFader('mix', index, level)
-  }
-
-  sendExtraMute(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number, mute: boolean): void {
-    if (this.serviceMode === 'store_running') return
-    const note = this.getExtraStripNote(kind, index)
-    const socket = this.getConnectedSocket()
-    const midiChannel = this.getMidiChannel()
-    if (note === undefined || !socket || midiChannel === undefined) return
-    const status = 0x90 | (midiChannel - 1)
-    socket.write(Buffer.from([status, note, mute ? 0x7f : 0x3f, status, note, 0x00]))
-    this.log('info', `${kind} ${index}: ${mute ? 'mute' : 'unmute'} sent (not feedback-confirmed)`)
-  }
-
-  sendExtraFader(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number, level: string): void {
-    if (this.serviceMode === 'store_running') return
-    const note = this.getExtraStripNote(kind, index)
-    const socket = this.getConnectedSocket()
-    const midiChannel = this.getMidiChannel()
-    if (note === undefined || !socket || midiChannel === undefined) return
-    const normalized = level.trim().toLowerCase()
-    const db = Number(normalized)
-    if (normalized !== '-inf' && (normalized === '' || !Number.isFinite(db) || db < -54 || db > 10)) {
-      this.log('error', 'Extra strip fader must be -54..+10 dB or -inf')
-      return
-    }
-    const value = normalized === '-inf' ? 0 : this.dbToMidi(db)
-    const status = 0xb0 | (midiChannel - 1)
-    socket.write(Buffer.from([status, 0x63, note, status, 0x62, 0x17, status, 0x06, value]))
-    const key=this.stripCacheKey(kind,index), now=Date.now()
-    const prior=this.stripPending().get(key)
-    this.stripPending().set(key,{value,firstAt:prior&&!prior.expired?prior.firstAt:now,sentAt:now})
-    this.observedStripMidi.set(key, { value, at: now,source:'commanded' });this.scheduleFaderVerification()
-    this.log('info', `${kind} ${index}: absolute fader ${normalized} requested (MIDI ${value}; target cached, not feedback-confirmed)`)
-  }
-
-  private stripCacheKey(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number): string {
-    return `${kind === 'dca' ? 'DCA' : kind === 'fxReturn' ? 'FX Return' : kind === 'fxSend' ? 'FX Send' : 'Mix'} ${index}`
-  }
-
-  // Relative adjustments use a recent observed MIDI position or a position
-  // established by an explicit absolute command. Never assume 0 dB on startup.
-  sendExtraRelative(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number, step: number): void {
-    if (this.getExtraStripNote(kind, index) === undefined || !Number.isFinite(step) || Math.abs(step) > 5 || step === 0) return
-    if (kind === 'mix' && index === this.config.mainMixIndex) { this.sendNamedOutputRelative('main', step); return }
-    if (kind === 'mix' && index === this.config.subMixIndex) { this.sendNamedOutputRelative('sub', step); return }
-    const key = this.stripCacheKey(kind, index)
-    this.expireStripWrite(key)
-    const current = this.observedStripMidi.get(key)
-    if (kind === 'dca' && !this.confirmedDcaPositions.has(key)) {
-      this.log('warn', `${key}: relative adjustment blocked: no confirmed MIDI/AH-Net position for this connection. Complete a read-only snapshot before using relative adjustment.`)
-      this.requestStripResync(key);return
-    }
-    // DEV68: A DCA position explicitly confirmed by inbound MIDI remains
-    // valid for this connection/scene epoch. resetMidiState(), reconnect and
-    // Program Change all clear both the observation and confirmation caches.
-    // Expiring a stable DCA after 120 seconds incorrectly disables relative
-    // control during otherwise uninterrupted operation.
-    const expired = current && !(current.source==='AH-Net'&&this.persistentLive()) && Date.now() - current.at > OBSERVED_STATE_MS
-    if (!current || (current.source==='AH-Net'&&(this.ahnetLocked||expired)) || (current.source==='commanded'&&this.ahnetLocked) || (kind !== 'dca' && expired)) {
-      this.log('warn', `${key}: relative fader unavailable: no confirmed position for this connection/scene. Move the physical fader or use an absolute level first.`)
-      this.requestStripResync(key);return
-    }
-    const db = current.value === 0 ? -54 : this.midiToDb(current.value)
-    const target = Math.max(-54, Math.min(10, db + step))
-    this.sendExtraFader(kind, index, String(target))
-  }
-
-  // Dev51: immediate Main/SUB control from a session-initialized position cache.
-  // AH-Net establishes the initial position; incoming MIDI NRPN feedback updates it.
-  // Do not create an AH-Net registration on each Stream Deck press. Cache is
-  // invalidated on disconnect and scene recall; unknown positions never move.
-  sendNamedOutputRelative(output: 'main' | 'sub', step: number): void {
-    const index = output === 'main' ? this.config.mainMixIndex : this.config.subMixIndex
-    if (!Number.isInteger(index) || index === undefined || index < 1 || index > 20 ||
-        !Number.isFinite(step) || step === 0 || Math.abs(step) > 5) return
-    if (!this.config.enableMixMixerReadback ||
-        (output === 'main' && index !== 11) || (output === 'sub' && index !== 6)) {
-      this.log('warn', `DEV51 ${output.toUpperCase()} unavailable: Mix Mixer readback disabled or mapping unverified`)
-      return
-    }
-    if (!this.getConnectedSocket()) return
-    const key = this.stripCacheKey('mix', index)
-    this.expireStripWrite(key)
-    const current = this.observedStripMidi.get(key)
-    if (!current || (current.source==='AH-Net'&&(this.ahnetLocked||!this.persistentLive()&&Date.now()-current.at>=OBSERVED_STATE_MS)) || (current.source==='commanded'&&this.ahnetLocked)) {
-      this.log('warn', `DEV51 ${output.toUpperCase()} position UNKNOWN; run AH-Net snapshot before relative adjustment`)
-      this.requestStripResync(key);return
-    }
-    // GLD MIDI feedback uses a 7-bit fader representation; this is an
-    // approximation of the initial AH-Net raw value, not sub-dB precision.
-    const db = current.value === 0 ? -54 : this.midiToDb(current.value)
-    const target = Math.max(-54, Math.min(10, db + step))
-    this.log('info', `DEV51 ${output.toUpperCase()} immediate cache value=${current.value} db=${db.toFixed(2)} step=${step} target=${target.toFixed(2)}; no AH-Net registration`)
-    this.sendExtraFader('mix', index, String(target))
-  }
-
-  private dbToMidi(db: number): number {
-    return Math.max(
-      0,
-      Math.min(127, Math.round(((db + 54) / 64) * 127))
-    )
-  }
-
-  private midiToDb(value: number): number {
-    return (value / 127) * 64 - 54
-  }
-
-  private writeFader(channel: number, value: number): void {
-    if (this.serviceMode === 'store_running') return
-    if (!this.validInput(channel)) return
-
-    if (
-      !Number.isInteger(value) ||
-      value < 0 ||
-      value > 127
-    ) {
-      this.log('error', 'Invalid MIDI fader value')
-      return
-    }
-
-    const socket = this.getConnectedSocket()
-    const midiChannel = this.getMidiChannel()
-
-    if (!socket || midiChannel === undefined) return
-
-    const status = 0xb0 | (midiChannel - 1)
-    const midiInput = 0x20 + channel - 1
-
-    const message = Buffer.from([
-      status, 0x63, midiInput,
-      status, 0x62, 0x17,
-      status, 0x06, value,
-    ])
-
-    socket.write(message)
-
-    // Optimistic position tracking: the requested MIDI target is the next
-    // relative action's starting value. Incoming MIDI and subsequent AH-Net
-    // snapshots can correct it. Never treat this as an acknowledgement.
-    const sentAt = Date.now()
-    this.commandedFaders.set(channel, { midi: value, at: sentAt })
-    this.faderPositions.set(channel, value)
-    this.initializedFaders.delete(channel)
-    if(!this.pendingWriteAt.has(channel))this.pendingWriteAt.set(channel,sentAt)
-    this.ahnetRaw.delete(channel);this.ahnetReadingTimes.delete(channel);this.ahnetDecoded.delete(channel)
-    this.unverifiedTargets.set(channel, { midi: value, sentAt });this.scheduleFaderVerification()
-    this.pendingWriteTraceCount.delete(channel)
-    this.confirmedFaders.delete(channel)
-    this.updateFaderKnownCount()
-
-    this.setVariableValues({
-      [`input_${channel}_midi_known`]: String(value),
-      [`input_${channel}_live_db`]: value === 0 ? '-inf' : this.midiToDb(value).toFixed(1),
-      [`input_${channel}_midi_difference`]: 'unknown',
-      [`input_${channel}_sync_status`]: 'Commanded estimate (not mixer-confirmed)',
-    })
-
-    this.log(
-      'info',
-      `Set input ${channel} fader to approximately ${this.midiToDb(value).toFixed(1)} dB`
-    )
-  }
-
-  sendFader(channel: number, level: string): void {
-    if (!this.validInput(channel)) return
-
-    const normalized = level.trim().toLowerCase()
-
-    if (normalized === '-inf') {
-      this.relativeTargets.delete(channel);this.syncedDb.delete(channel);this.writeFader(channel, 0)
-      return
-    }
-
-    const db = Number(normalized)
-
-    if (
-      normalized === '' ||
-      !Number.isFinite(db) ||
-      db < -54 ||
-      db > 10
-    ) {
-      this.log(
-        'error',
-        'Fader level must be between -54 and +10 dB, or -inf'
-      )
-      return
-    }
-
-    this.relativeTargets.delete(channel);this.syncedDb.delete(channel);this.writeFader(channel, this.dbToMidi(db))
-  }
-
-  // Passive, time-limited diagnostic. Does not transmit any MIDI or AH-Net writes.
-  // Passive feedback discovery for non-input strips. No fader commands or
-  // inferred MIDI-to-dB conversion are performed by this diagnostic.
-  private stripListenUntil = 0
-  private stripListenTimer?: ReturnType<typeof setTimeout>
-  private stripListenSeen = new Set<string>()
-  private pendingStripWrites = new Map<string,{value:number;firstAt:number;sentAt:number;expired?:boolean;verificationQueued?:boolean}>()
-  private stripPending() { return this.pendingStripWrites ??= new Map<string,{value:number;firstAt:number;sentAt:number;expired?:boolean;verificationQueued?:boolean}>() }
-  private expireStripWrite(key:string):void {
-    const pending=this.stripPending().get(key);if(!pending||pending.expired)return
-    const now=Date.now(),hardExpired=now-pending.firstAt>=COMMAND_BUDGET_MS||this.ahnetLocked
-    if(!hardExpired&&now-pending.sentAt<this.writeFeedbackTimeoutMs)return
-    if(!pending.verificationQueued){pending.verificationQueued=true;this.requestStripResync(key);this.log('info',`DEV185 ${key}: no MIDI echo; targeted verification requested, no write replay`)}
-    if(!hardExpired)return
-    pending.expired=true;this.observedStripMidi.delete(key);this.confirmedDcaPositions.delete(key)
-    this.productionStats().faderTimeouts++;this.log('warn',`DEV185 ${key}: provisional command budget expired; relative position unknown`)
-  }
-  private acceptStripReadback(key:string,value:number,snapshotStartedAt:number):void {
-    const pending=this.stripPending().get(key)
-    if(pending&&pending.sentAt>=snapshotStartedAt)return
-    if(pending){if(pending.expired)this.productionStats().faderRecoveredAfterTimeout++;if(Math.abs(pending.value-value)<=1)this.productionStats().faderReadbackVerified++;if(Math.abs(pending.value-value)>1){this.productionStats().faderMismatches++;this.log('warn',`DEV166 ${key}: requested ${pending.value}, read ${value}; reconciled to physical position`)}this.stripPending().delete(key)}
-    this.observedStripMidi.set(key,{value,at:snapshotStartedAt,source:'AH-Net'});if(key.startsWith('DCA '))this.confirmedDcaPositions.add(key)
-  }
-  private requestStripResync(key:string):void {
-    const pending=this.stripPending().get(key);const index=Number(key.split(' ')[1]);
-    if(key.startsWith('DCA '))this.requestField('dca',index,'level',pending?.sentAt);
-    else if(key===`Mix ${this.config.mainMixIndex}`)this.requestField('main',1,'level',pending?.sentAt);
-    else if(key===`Mix ${this.config.subMixIndex}`)this.requestField('sub',1,'level',pending?.sentAt);
-  }
-  private observedStripMidi = new Map<string, { value: number; at: number; source?:'MIDI'|'AH-Net'|'commanded' }>()
-  // DCA relative commands require a verified AH-Net read or incoming MIDI position after every reset/scene.
-  private confirmedDcaPositions = new Set<string>()
-  startStripFeedbackInspection(): void {
-    if (!this.getConnectedSocket()) {
-      this.log('warn', 'STRIP FEEDBACK unavailable: MIDI connection is not active')
-      return
-    }
-    if (this.stripListenTimer) clearTimeout(this.stripListenTimer)
-    this.stripListenSeen.clear()
-    this.stripListenUntil = Date.now() + 30000
-    this.log('info', 'STRIP FEEDBACK START: 30-second passive monitor for DCA 1-16, FX sends/returns 1-8 and Mix 1-20. Move one physical fader at a time. No commands are sent.')
-    this.stripListenTimer = setTimeout(() => {
-      this.stripListenUntil = 0
-      this.stripListenTimer = undefined
-      this.log('info', `STRIP FEEDBACK END: ${this.stripListenSeen.size} distinct strip addresses observed. These readings are NOT yet validated for relative control.`)
-    }, 30000)
-  }
-
-  private outputListenUntil = 0
-  private outputListenTimer?: ReturnType<typeof setTimeout>
-  private outputListenSeen = new Set<string>()
-  startOutputIdentification(): void {
-    if (!this.getConnectedSocket()) {
-      this.log('warn', 'Output identification unavailable: MIDI connection is not active')
-      return
-    }
-    if (this.outputListenTimer) clearTimeout(this.outputListenTimer)
-    this.outputListenSeen.clear()
-    this.outputListenUntil = Date.now() + 30000
-    this.log('info', 'OUTPUT IDENTIFICATION START: 30-second passive MIDI monitor. Move ONE output fader physically (Main or SUB), then review the log. No commands are sent.')
-    this.outputListenTimer = setTimeout(() => {
-      this.outputListenUntil = 0
-      this.outputListenTimer = undefined
-      this.log('info', `OUTPUT IDENTIFICATION END: ${this.outputListenSeen.size} unique mix messages observed. No observation does NOT prove a mix address; check GLD MIDI transmit settings.`)
-    }, 30000)
-  }
-
-  private handleIncomingMidi(data: Buffer): void {
-    for (const byte of data) {
-      // MIDI real-time messages can appear anywhere.
-      if (byte >= 0xf8) continue
-
-      // Ignore SysEx payloads.
-      if (this.inSysEx) {
-        if (byte === 0xf7) {
-          this.inSysEx = false
-        }
-        continue
-      }
-
-      if (byte === 0xf0) {
-        this.inSysEx = true
-        this.midiStatus = 0
-        this.midiBuffer = []
-        this.nrpnChannel = undefined
-        this.nrpnParameter = undefined
-        continue
-      }
-
-      if (byte >= 0x80) {
-        if (byte >= 0xf0) {
-          this.midiStatus = 0
-          this.midiBuffer = []
-          continue
-        }
-
-        this.midiStatus = byte
-        this.midiBuffer = []
-        continue
-      }
-
-      if (!this.midiStatus) continue
-
-      this.midiBuffer.push(byte)
-
-      const messageType = this.midiStatus & 0xf0
-      const messageChannel = this.midiStatus & 0x0f
-
-      const expectedLength =
-        messageType === 0xc0 || messageType === 0xd0 ? 1 : 2
-
-      if (this.midiBuffer.length < expectedLength) continue
-
-      const [controller, value] = this.midiBuffer
-      this.midiBuffer = []
-
-      if (messageChannel !== Number(this.config.midiChannel) - 1) {
-        continue
-      }
-
-      // The GLD transmits Bank Select + Program Change when recalling from
-      // its screen. A Program Change is an incoming observation, unlike an
-      // outgoing recall request. Preserve this parser's selected bank.
-      if (messageType === 0xc0) {
-        this.resetMidiState(true)
-        this.observeSceneProgram(controller)
-        this.log('info', `MIDI Program Change ${controller} received; fader/mute caches invalidated`)
-        if (this.sceneRefreshTimer) clearTimeout(this.sceneRefreshTimer)
-        if (this.config.autoSceneReadback && this.config.enableExperimentalRead && this.config.confirmExperimentalRead) {
-          this.log('info', `Scene readback queued (opt-in, read-only, ${this.recallSettleMs()}ms debounce)`)
-          this.queueSceneRefresh(this.recallSettleMs())
-        }else if(!this.ahnetLocked&&this.config.protectedReadback){this.publishSyncLabel('AUTO SYNC OFF')}
-        continue
-      }
-
-      if (messageType === 0x90 && value !== 0) {
-        // GLD MIDI mute notes: input 0x20..0x4f, DCA 0x10..0x1f, mixes 0x60..0x73.
-        // Note-on velocity 0x7f = mute, 0x3f = unmute; note-off is ignored.
-        if (value === 0x7f || value === 0x3f) {
-          const muted = value === 0x7f
-          if(controller>=0x00&&controller<=0x1f||controller>=0x20&&controller<=0x4f||controller>=0x60&&controller<=0x73){
-            const known=controller>=0x20&&controller<=0x4f?this.getMuteState('input',controller-0x20+1):controller>=0x10&&controller<=0x1f?this.getMuteState('dca',controller-0x10+1):controller>=0x60&&controller-0x60+1===this.config.mainMixIndex?this.getMuteState('main',1):controller>=0x60&&controller-0x60+1===this.config.subMixIndex?this.getMuteState('sub',1):undefined;
-            if(known!==muted)this.noteStoreMovement(`MIDI mute address 0x${controller.toString(16)} cached=${known??"unknown"} received=${muted}`)
-          }
-          if (controller >= 0x20 && controller <= 0x4f) this.updateMuteState('input', controller - 0x20 + 1, muted)
-          else if (controller >= 0x10 && controller <= 0x1f) this.updateMuteState('dca', controller - 0x10 + 1, muted)
-          else if (controller >= 0x60 && controller <= 0x73) {
-            const mix = controller - 0x60 + 1
-            if (mix === this.config.mainMixIndex) this.updateMuteState('main', 1, muted)
-            if (mix === this.config.subMixIndex) this.updateMuteState('sub', 1, muted)
-          }
-        }
-        continue
-      }
-      if (messageType !== 0xb0) {
-        continue
-      }
-
-      if (controller === 0x00) {
-        const validBank = this.sceneTracker.selectBank(value)
-        this.setVariableValues({ gld_scene_bank: validBank ? String(value) : 'unknown' })
-        if (!validBank) this.log('warn', `DEV75 GLD Bank Select ${value} unsupported; no scene will be marked observed until valid bank received`)
-      } else if (controller === 0x63) {
-        this.nrpnChannel = value
-        this.nrpnParameter = undefined
-      } else if (controller === 0x62) {
-        this.nrpnParameter = value
-      } else if (
-        controller === 0x06 &&
-        this.nrpnParameter === 0x17 &&
-        this.nrpnChannel !== undefined
-      ) {
-        if (Date.now() < this.outputListenUntil && this.nrpnChannel >= 0x60 && this.nrpnChannel <= 0x73) {
-          const mix = this.nrpnChannel - 0x60 + 1
-          const key = `mix${mix}:value${value}`
-          if (!this.outputListenSeen.has(key)) {
-            this.outputListenSeen.add(key)
-            this.log('info', `OUTPUT IDENTIFICATION: observed MIDI mix ${mix} (NRPN address 0x${this.nrpnChannel.toString(16).toUpperCase()}, value ${value}). Correlate with the ONE physical fader you moved; not automatically mapped.`)
-          }
-        }
-        // GLD MIDI fader NRPN address groups. Capture incoming positions only;
-        // never initialize a control position from an outgoing command.
-        const addr = this.nrpnChannel
-        let strip: string | undefined
-        if (addr >= 0x00 && addr <= 0x07) strip = `FX Send ${addr + 1}`
-        else if (addr >= 0x08 && addr <= 0x0F) strip = `FX Return ${addr - 0x08 + 1}`
-        else if (addr >= 0x10 && addr <= 0x1F) strip = `DCA ${addr - 0x10 + 1}`
-        else if (addr >= 0x60 && addr <= 0x73) strip = `Mix ${addr - 0x60 + 1}`
-        if (strip) {
-          if(this.observedStripMidi.get(strip)?.value!==value)this.noteStoreMovement(`${strip} fader cached=${this.observedStripMidi.get(strip)?.value??"unknown"} received=${value}`)
-          const pending=this.stripPending().get(strip)
-          if(pending&&pending.value!==value){this.productionStats().faderMismatches++;this.log('info',`DEV166 ${strip}: MIDI observed ${value}, requested ${pending.value}; using observed position`)}
-          if(pending){if(pending.expired)this.productionStats().faderRecoveredAfterTimeout++;if(pending.value===value)this.productionStats().faderMidiVerified++}
-          this.stripPending().delete(strip)
-          const queuedStrip=strip.startsWith('DCA ')?`dca:${Number(strip.slice(4))}:level`:strip===`Mix ${this.config.mainMixIndex}`?'main:1:level':strip===`Mix ${this.config.subMixIndex}`?'sub:1:level':'';
-          if(this.pendingFields.delete(queuedStrip))this.wakeReadScheduler();
-          this.observedStripMidi.set(strip, { value, at: Date.now(),source:'MIDI' })
-          if (strip.startsWith('DCA ')) this.confirmedDcaPositions.add(strip)
-          if (Date.now() < this.stripListenUntil && !this.stripListenSeen.has(strip)) {
-            this.stripListenSeen.add(strip)
-            this.log('info', `STRIP FEEDBACK: ${strip}, NRPN address 0x${addr.toString(16).toUpperCase().padStart(2,'0')}, first observed MIDI value ${value}. Physical movement must be correlated by the operator.`)
-          }
-        }
-        const input = this.nrpnChannel - 0x20 + 1
-
-        if (input >= 1 && input <= 48) {
-          if(this.faderPositions.get(input)!==value)this.noteStoreMovement(`CH${input} fader cached=${this.faderPositions.get(input)??"unknown"} received=${value}`)
-          this.faderPositions.set(input, value)
-          this.commandedFaders.delete(input)
-          this.initializedFaders.delete(input)
-          const pending=this.unverifiedTargets.get(input)
-          if(pending&&pending.midi!==value){this.productionStats().faderMismatches++;this.log('info',`DEV166 CH${input}: MIDI observed ${value}, requested ${pending.midi}; using observed position`)}
-          if (this.pendingWriteAt.has(input)) {
-            this.log('info', `CH${input} WRITE CONFIRMED by incoming MIDI NRPN: value ${value}`)
-          }
-          this.pendingWriteAt.delete(input)
-          if(pending){if(this.expiredInputs?.delete(input))this.productionStats().faderRecoveredAfterTimeout++;if(pending.midi===value)this.productionStats().faderMidiVerified++}
-          this.unverifiedTargets.delete(input)
-          if(this.pendingFields.delete(`input:${input}:level`))this.wakeReadScheduler();
-          this.pendingWriteTraceCount.delete(input)
-          this.relativeTargets.delete(input)
-          this.syncedDb.set(input, value === 0 ? -Infinity : this.midiToDb(value))
-          this.confirmedFaders.add(input)
-          this.midiFeedbackAt.set(input, Date.now())
-          this.updateFaderKnownCount()
-
-          const preview = this.ahnetDecoded.get(input)
-          const timestamp = this.ahnetReadingTimes.get(input)
-
-          const freshPreview =
-            timestamp !== undefined &&
-            Date.now() - timestamp < OBSERVED_STATE_MS &&
-            preview !== undefined &&
-            Number.isFinite(preview) &&
-            preview >= -10 &&
-            preview <= 5
-
-          this.setVariableValues({
-            [`input_${input}_midi_known`]: String(value),
-            [`input_${input}_live_db`]: value === 0
-              ? '-inf'
-              : this.midiToDb(value).toFixed(1),
-            [`input_${input}_midi_difference`]: freshPreview
-              ? String(value - this.dbToMidi(preview))
-              : 'unknown',
-            [`input_${input}_sync_status`]: 'MIDI feedback received',
-          })
-
-          this.log(
-            'debug',
-            `Input ${input} fader received: ${this.midiToDb(value).toFixed(1)} dB`
-          )
-        }
-      }
-    }
-  }
-
-  // Hold controls: a tap makes one adjustment; holding repeats at a
-  // deliberately conservative cadence. A release, disconnect, or 10s safety
-  // timeout stops motion. Never depend on an indefinitely delivered key-up.
-  private holdTimers = new Map<string, { interval: ReturnType<typeof setInterval>; timeout: ReturnType<typeof setTimeout> }>()
-  startFaderHold(channel: number, step: number): void {
-    if (this.serviceMode === 'store_running') return
-    if (!this.validInput(channel) || !Number.isFinite(step) || ![0.5, 1].includes(Math.abs(step))) return
-    const key = `${channel}:${Math.sign(step)}`
-    this.stopFaderHold(channel, 1);this.stopFaderHold(channel,-1)
-    if(!this.adjustFader(channel, step))return
-    const timeout = setTimeout(() => this.stopFaderHold(channel, Math.sign(step)), 10000)
-    const interval = setInterval(() => {
-      if (this.stopping || !this.socket || this.socket.destroyed) {
-        this.stopFaderHold(channel, Math.sign(step))
-        return
-      }
-      if(!this.adjustFader(channel, step))this.stopFaderHold(channel,Math.sign(step))
-    }, 350)
-    this.holdTimers.set(key, {interval, timeout})
-  }
-  stopFaderHold(channel: number, direction: number): void {
-    const key = `${channel}:${Math.sign(direction)}`
-    const active = this.holdTimers.get(key)
-    if (!active) return
-    clearInterval(active.interval)
-    clearTimeout(active.timeout)
-    this.holdTimers.delete(key)
-  }
-  stopAllFaderHolds(): void {
-    for (const active of this.holdTimers.values()) {
-      clearInterval(active.interval)
-      clearTimeout(active.timeout)
-    }
-    this.holdTimers.clear()
-  }
-
-  private relativeTargets = new Map<number, { db: number; midi: number }>()
-  private syncedDb = new Map<number, number>()
-
-  adjustFader(channel: number, changeDb: number): boolean {
-    if (this.serviceMode === 'store_running') return false
-    if (!this.validInput(channel)) return false
-
-    if (
-      !Number.isFinite(changeDb) ||
-      changeDb === 0 ||
-      Math.abs(changeDb) > 10
-    ) {
-      this.log('error', 'Invalid fader adjustment')
-      return false
-    }
-
-    if(!this.isMixerOnline())return false
-    this.expireUnconfirmedWrite(channel)
-    // Prefer fresh mixer MIDI feedback, then our own last commanded target,
-    // then the initial calibrated AH-Net snapshot. This allows repeated
-    // Raise/Lower presses without an AH-Net read after every MIDI command.
-    const midiConfirmed = this.confirmedFaders.has(channel)
-    const midiValue = midiConfirmed ? this.faderPositions.get(channel) : undefined
-    const commanded = this.ahnetLocked?undefined:this.commandedFaders.get(channel)
-    const snapshot = this.initializedFaders.get(channel)
-    const snapshotValid = this.config.enableSnapshotRelative &&
-      this.config.enableExperimentalRead && this.config.confirmExperimentalRead &&
-      !this.ahnetLocked && snapshot !== undefined && (this.persistentLive()||Date.now() - snapshot.readAt < OBSERVED_STATE_MS)
-    // Use the same observed bottom-band classification as snapshot initialization.
-    // The AH-Net read must be fresh and no MIDI write may be pending.
-    const bottomAt = this.ahnetReadingTimes.get(channel)
-    const verifiedBottom = this.config.enableSnapshotRelative &&
-      this.config.enableExperimentalRead && this.config.confirmExperimentalRead &&
-      !this.ahnetLocked && !this.unverifiedTargets.has(channel) && bottomAt !== undefined && (this.persistentLive()||Date.now() - bottomAt < OBSERVED_STATE_MS) &&
-      this.ahnetRaw.get(channel) !== undefined &&
-      this.isObservedBottomRaw(this.ahnetRaw.get(channel)!) &&
-      !this.pendingWriteAt.has(channel)
-    const currentValue = midiValue ?? commanded?.midi ?? (snapshotValid ? snapshot!.midi : undefined) ?? (verifiedBottom ? 0 : undefined)
-    if (currentValue === undefined) {
-      this.expireUnconfirmedWrite(channel)
-      this.log('warn', `Input ${channel} position not safely known. No command sent.`)
-      this.requestUnknownFaderResync(channel)
-      return false
-    }
-    if (!midiConfirmed) this.log('info', `Input ${channel}: relative adjustment based on ${commanded ? 'last commanded position' : verifiedBottom ? 'fresh AH-Net bottom-of-travel readback' : 'calibrated AH-Net snapshot'}`)
-
-    if (currentValue === 0) {
-      // MIDI 0 is the existing module's -inf/off position. Raise begins at
-      // the first nonzero MIDI step; Lower remains at bottom without a write.
-      if (changeDb < 0) return true
-      this.relativeTargets.set(channel, { db: this.midiToDb(1), midi: 1 })
-      this.writeFader(channel, 1)
-      return true
-    }
-
-    // A single per-channel dB target: initialized from AH-Net on sync,
-    // advanced by requested increments after each write, reset by the next
-    // scene recall/sync. Do not reverse-convert the rounded 7-bit MIDI value
-    // on every press (which loses the requested fractional dB).
-    const previous = this.relativeTargets.get(channel)
-    const startingDb = previous?.db ?? this.syncedDb.get(channel) ?? this.midiToDb(currentValue)
-    const targetDb = Math.max(-54, Math.min(10, startingDb + changeDb))
-    const targetMidi = this.dbToMidi(targetDb)
-    this.relativeTargets.set(channel, { db: targetDb, midi: targetMidi })
-    if (targetMidi === currentValue) {
-      this.log('info', `CH${channel}: ${changeDb} dB requested; target ${targetDb.toFixed(2)} dB is still MIDI ${targetMidi} (7-bit resolution). Next press accumulates.`)
-      return true
-    }
-    this.log('debug', `CH${channel} relative: start=${startingDb.toFixed(2)} requested=${changeDb} target=${targetDb.toFixed(2)} midi=${targetMidi}`)
-    this.writeFader(channel, targetMidi)
-    return true
-  }
-
-  private expireUnconfirmedWrite(channel: number): void {
-    const writeAt=this.pendingWriteAt.get(channel),pending=this.unverifiedTargets.get(channel)
-    if(writeAt===undefined||!pending)return
-    const now=Date.now(),hardExpired=now-writeAt>=COMMAND_BUDGET_MS||this.ahnetLocked
-    if(!hardExpired&&now-pending.sentAt<this.writeFeedbackTimeoutMs)return
-    if(!pending.verificationQueued){pending.verificationQueued=true;this.requestField('input',channel,'level',pending.sentAt);this.log('info',`DEV185 CH${channel}: no MIDI echo; targeted verification requested, no write replay`)}
-    if(!hardExpired)return
-
-    this.pendingWriteAt.delete(channel)
-    this.commandedFaders.delete(channel);this.relativeTargets.delete(channel);this.syncedDb.delete(channel)
-    this.ahnetRaw.delete(channel);this.ahnetDecoded.delete(channel);this.ahnetReadingTimes.delete(channel)
-    this.stopFaderHold(channel,1);this.stopFaderHold(channel,-1)
-    this.productionStats().faderTimeouts++;(this.expiredInputs??=new Set()).add(channel)
-    this.pendingWriteTraceCount.delete(channel)
-    this.faderPositions.delete(channel)
-    this.confirmedFaders.delete(channel)
-    this.initializedFaders.delete(channel)
-    this.midiFeedbackAt.delete(channel)
-    this.updateFaderKnownCount()
-    this.setVariableValues({
-      [`input_${channel}_midi_known`]: 'unknown',
-      [`input_${channel}_live_db`]: 'unknown',
-      [`input_${channel}_sync_status`]: 'provisional command budget expired; read-only resync required',
-    })
-    this.log('warn', `DEV185 CH${channel}: provisional command budget expired; position UNKNOWN. No write replay.`)
-  }
-
-  // A missing position queues one bounded read-only refresh, never the blocked write.
-  // Operator must press Raise/Lower again after resynchronization completes.
-  private requestUnknownFaderResync(channel: number): void {
-    if (!(this.config.enableSnapshotRelative||this.config.enableReadOnlyCacheInit) || !this.config.enableExperimentalRead ||
-        !this.config.confirmExperimentalRead) return
-    if (this.stopping || !this.socket || this.socket.destroyed || !this.socket.writable) return
-    if (this.ahnetLocked) {
-      this.log('warn', `CH${channel} resync unavailable: AH-Net recovery paused. No command sent.`)
-      return
-    }
-    this.expireUnconfirmedWrite(channel)
-    if (this.pendingWriteAt.has(channel)) {
-      this.log('warn', `CH${channel} resync blocked: fader write awaits MIDI feedback. No command sent.`)
-      return
-    }
-    this.requestField('input',channel,'level',this.unverifiedTargets.get(channel)?.sentAt)
-  }
-
-  // Stage a recent AH-Net snapshot into the *unconfirmed* MIDI preview cache.
-  // This does not enable relative fader commands, transmit MIDI, or assert that
-  // the full GLD fader range has been calibrated.
-  syncAll48PreviewCache(): void {
-    if (!this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
-      this.log('warn', '48-channel cache sync rejected: experimental AH-Net not enabled')
-      return
-    }
-    if (this.ahnetRunning) {
-      this.log('warn', '48-channel cache sync rejected: AH-Net read still running')
-      return
-    }
-    const now = Date.now()
-    let staged = 0
-    let unverified = 0
-    let stale = 0
-    let alreadyKnown = 0
-    const updates: Record<string, string> = {}
-    for (let channel = 1; channel <= 48; channel++) {
-      const time = this.ahnetReadingTimes.get(channel)
-      if (time === undefined || now - time >= 60000) {
-        stale++
-        continue
-      }
-      const raw = this.ahnetRaw.get(channel)
-      const db = this.ahnetDecoded.get(channel)
-      // Finite AH-Net values use the same provisional 256-counts/dB scale
-      // as the existing decoder. Keep zero separate as bottom-of-travel.
-      if (raw === undefined || (!this.isObservedBottomRaw(raw) && (raw < 0x4A00 || raw > 0x8A00)) || db === undefined || (db !== Number.NEGATIVE_INFINITY && !Number.isFinite(db))) {
-        unverified++
-        continue
-      }
-      if (this.confirmedFaders.has(channel) || this.faderPositions.has(channel)) {
-        alreadyKnown++
-        continue
-      }
-      const midi = db === Number.NEGATIVE_INFINITY ? 0 : this.dbToMidi(db)
-      this.faderPositions.set(channel, midi)
-      updates[`input_${channel}_midi_known`] = String(midi)
-      updates[`input_${channel}_live_db`] = midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1)
-      updates[`input_${channel}_midi_difference`] = 'estimated'
-      updates[`input_${channel}_sync_status`] = 'AH-Net preview only (NOT MIDI confirmed; relative disabled)'
-      staged++
-    }
-    if (Object.keys(updates).length) this.setVariableValues(updates)
-    this.updateFaderKnownCount()
-    this.log('info', `48-channel preview cache: ${staged} staged, ${unverified} unverified range, ${stale} stale/missing, ${alreadyKnown} already known. NO MIDI SENT. Relative controls remain disabled for AH-Net-only channels.`)
-  }
-
-  // One supervised read followed immediately by cache-only staging.
-  // A partial/failed read must never stage stale values from an earlier attempt.
-  async readAndStage48Preview(): Promise<void> {
-    const startedAt = Date.now()
-    const previousAttempts = this.ahnetAttempts
-    await this.readExperimentalSnapshot()
-    const allFresh = Array.from({ length: 48 }, (_, index) => index + 1)
-      .every(channel => (this.ahnetReadingTimes.get(channel) ?? -1) >= startedAt)
-    if (this.ahnetAttempts !== previousAttempts + 1 || this.ahnetLocked || !allFresh) {
-      this.log('warn', '48-channel read-and-stage aborted: no complete fresh snapshot. NO MIDI SENT.')
-      return
-    }
-    this.syncAll48PreviewCache()
-  }
-
-  syncChannel38MidiCache(): void {
-    const channel = 38
-
-    if (!this.config.enableExperimentalRead) {
-      this.log('warn', 'CH38 sync rejected: experimental AH-Net disabled')
-      return
-    }
-
-    const timestamp = this.ahnetReadingTimes.get(channel)
-    const db = this.ahnetDecoded.get(channel)
-
-    if (
-      timestamp === undefined ||
-      Date.now() - timestamp >= 60000 ||
-      db === undefined ||
-      !Number.isFinite(db) ||
-      db < -10 ||
-      db > 5
-    ) {
-      this.log('warn', 'CH38 sync rejected: no fresh calibrated AH-Net reading')
-      return
-    }
-
-    if (this.confirmedFaders.has(channel) || this.faderPositions.has(channel)) {
-      this.log('warn', 'CH38 sync rejected: MIDI position already known')
-      return
-    }
-
-    const midi = this.dbToMidi(db)
-
-    this.faderPositions.set(channel, midi)
-    this.updateFaderKnownCount()
-
-    this.setVariableValues({
-      input_38_midi_known: String(midi),
-      input_38_live_db: midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1),
-      input_38_midi_difference: '0',
-      input_38_sync_status: 'AH-Net estimate (NOT MIDI confirmed)',
-    })
-
-    this.log(
-      'info',
-      `CH38 MIDI cache initialized to ${midi} from AH-Net ${db.toFixed(2)} dB (NO MIDI SENT)`
-    )
-  }
-
-  syncTestedChannelsMidiCache(): void {
-    if (!this.config.enableExperimentalRead) {
-      this.log('warn', 'Multi-channel sync rejected: experimental AH-Net disabled')
-      return
-    }
-
-    if (this.ahnetRunning) {
-      this.log('warn', 'Multi-channel sync rejected: AH-Net read still running')
-      return
-    }
-
-    let synchronized = 0
-    let skipped = 0
-
-    for (const channel of [38, 1, 25]) {
-      const timestamp = this.ahnetReadingTimes.get(channel)
-      const db = this.ahnetDecoded.get(channel)
-
-      if (
-        timestamp === undefined ||
-        Date.now() - timestamp >= 60000 ||
-        db === undefined ||
-        !Number.isFinite(db) ||
-        db < -10 ||
-        db > 5
-      ) {
-        this.log('warn', `CH${channel} sync skipped: no fresh calibrated reading`)
-        skipped++
-        continue
-      }
-
-      if (this.confirmedFaders.has(channel) || this.faderPositions.has(channel)) {
-        this.log('warn', `CH${channel} sync skipped: MIDI position already known`)
-        skipped++
-        continue
-      }
-
-      const midi = this.dbToMidi(db)
-
-      this.faderPositions.set(channel, midi)
-      this.updateFaderKnownCount()
-
-      this.setVariableValues({
-        [`input_${channel}_midi_known`]: String(midi),
-        [`input_${channel}_live_db`]: midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1),
-        [`input_${channel}_midi_difference`]: '0',
-        [`input_${channel}_sync_status`]: 'AH-Net estimate (NOT MIDI confirmed)',
-      })
-
-      this.log(
-        'info',
-        `CH${channel} MIDI cache initialized to ${midi} from AH-Net ${db.toFixed(2)} dB (NO MIDI SENT)`
-      )
-
-      synchronized++
-    }
-
-    this.log(
-      'info',
-      `Multi-channel sync completed: ${synchronized} initialized, ${skipped} skipped`
-    )
-  }
-
-  // Read-only scene refresh: retain settling/cooldown and coalesce newer recalls.
-  // A cancelled older read never publishes into the latest scene epoch.
-  private pendingFields=new Map<string,SyncField>()
-  private pendingFull=false
-  private readNotBefore=0
-  private activeFields=new Map<string,number>()
-  private canScheduleReads():boolean{return !!(this.config?.protectedReadback&&this.config.enableExperimentalRead&&this.config.confirmExperimentalRead&&!this.ahnetLocked&&!this.stopping&&this.isMixerOnline())}
-  private requestField(kind:SyncKind,index:number,type:SyncField['type'],after?:number):void {
-    if(!this.canScheduleReads())return;
-    const f=targetedField(kind,index,type,!!this.config.enableMixMixerReadback,this.config.mainMixIndex??0,this.config.subMixIndex??0);if(!f)return;
-    const key=fieldKey(f),active=this.activeFields.get(key);
-    if(this.pendingFields.has(key)||active!==undefined&&(after===undefined||(active!==Infinity&&active>after)))return;
-    this.pendingFields.set(key,f);this.log('info',`DEV185 targeted read queued ${key}; no command replay`);this.wakeReadScheduler();
-  }
-  private queueSceneRefresh(delayMs:number,_preserveLabel=false):void {
-    if(!this.canScheduleReads()){
-      this.publishSyncLabel(this.ahnetLocked?this.protectedPauseLabel():!this.config?.protectedReadback?'MIDI ONLY':!this.isMixerOnline()?'OFFLINE':'SYNC DISABLED');return;
-    }
-    this.pendingFull=true;this.readNotBefore=Math.max(this.readNotBefore,Date.now()+delayMs);
-    if(!this.ahnetRunning||!/^SYNC \d+%$/.test(this.syncLabel))this.publishSyncLabel('SYNC QUEUED');
-    this.wakeReadScheduler();
-  }
-  private wakeReadScheduler():void {
-    if(this.sceneRefreshTimer){clearTimeout(this.sceneRefreshTimer);this.sceneRefreshTimer=undefined}
-    if(!this.canScheduleReads()){if(this.ahnetLocked){this.pendingFields.clear();this.pendingFull=false;this.pendingNames=false;this.publishSyncLabel(this.protectedPauseLabel())}return}
-    if(!this.pendingFull&&!this.pendingFields.size&&(!this.pendingNames||this.undoUntil))return;
-    // Busy tasks explicitly wake us from finally, not a polling loop.
-    if(this.ahnetRunning||this.sceneWriteBusy||this.liveProbeBusy||this.serviceMode!=='recall'||this.muteCommandTokens.size)return;
-    let cooldown:number;try{cooldown=protectionDelay(this.config.host)}catch(e){this.ahnetLocked=true;this.invalidateDerivedState();this.pendingFields.clear();this.pendingFull=false;this.pendingNames=false;this.publishSyncLabel('AH-NET PAUSED');this.log('warn','DEV185 protection: '+String(e));return}
-    const delay=Math.max(0,cooldown,this.productionStats().connectedAt+15000-Date.now(),this.readNotBefore-Date.now(),this.ahnetLastAttemptAt+this.fastSyncCooldownMs-Date.now(),this.ahnetRetryAfter-Date.now());
-    this.sceneRefreshTimer=setTimeout(()=>{this.sceneRefreshTimer=undefined;if(!this.canScheduleReads())return;if(this.ahnetRunning||this.muteCommandTokens.size||this.serviceMode!=='recall'||this.sceneWriteBusy||this.liveProbeBusy)return;
-      if(this.pendingFull){this.pendingFull=false;this.readNotBefore=0;this.pendingFields.clear();this.pendingResyncChannels.clear();void this.readExperimentalSnapshot();}
-      else if(this.pendingFields.size){const plan=[...this.pendingFields.values()];this.pendingFields.clear();void this.readExperimentalSnapshot([],plan);}
-      else if(this.pendingNames&&!this.undoUntil){this.pendingNames=false;void this.runNameRefresh()}
-    },Math.max(5,delay+5));this.sceneRefreshTimer.unref?.();
-  }
-
-  // Opt-in, bounded read-only diagnostic: one session, CH38 only, 20 seconds.
-  async calibrateCh38(): Promise<void> {
-    if (!this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
-      this.log('warn', 'Calibration blocked: experimental AH-Net readback is not enabled and acknowledged')
-      return
-    }
-    if (this.ahnetRunning || this.ahnetLocked) {
-      this.log('warn', 'Calibration blocked: AH-Net busy or safety limit reached')
-      return
-    }
-    const remaining = Math.max(0, this.ahnetLastAttemptAt + this.ahnetCooldownMs - Date.now(), this.ahnetRetryAfter - Date.now())
-    if (remaining > 0) {
-      this.log('warn', `Calibration blocked: wait ${Math.ceil(remaining / 1000)} seconds for AH-Net cooldown`)
-      return
-    }
-    this.ahnetAttempts++
-    this.ahnetLastAttemptAt = Date.now()
-    this.ahnetRunning = true
-    try {
-      this.log('info', 'CH38 CALIBRATION starting: ONE read-only AH-Net connection, 20 seconds, max 80 samples; move physical fader from 0 to fully down')
-      await readRawSnapshot(this.config.host, [38], (_channel, raw) => {
-        this.log('info', `CH38 CALIBRATION raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()} decimal=${raw} provisionalLinearDb=${((raw - 0x8000) / 256).toFixed(2)} (raw is authoritative; provisional dB mapping requires physical validation)`)
-      }, stage => {
-        if (stage.startsWith('CALIBRATION') || stage === 'completed') this.log('info', `AH-Net ${stage}`)
-      }, { channel: 38, durationMs: 20000, intervalMs: 250 })
-      this.log('info', `CH38 CALIBRATION completed (session ${this.ahnetAttempts}); NO MIDI or AH-Net fader writes`)
-    } catch (error) {
-      this.ahnetLocked = true
-      this.log('warn', `CH38 CALIBRATION stopped: ${error instanceof Error ? error.message : String(error)}; AH-Net safety lock engaged, no retry`)
-    } finally {
-      this.ahnetRunning = false
-    }
-  }
-
-  // Opt-in exploratory AH-Net reads; never promote candidate data into control caches.
-  async probeAdditionalReadback(): Promise<void> {
-    if (!this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
-      this.log('warn', 'DEV35 PROBE blocked: enable and acknowledge experimental AH-Net reads in connection settings')
-      return
-    }
-    if (this.ahnetRunning || this.ahnetLocked) {
-      this.log('warn', 'DEV35 PROBE blocked: AH-Net busy or locked')
-      return
-    }
-    this.ahnetRunning = true
-    try {
-      this.log('info', 'DEV36 PROBE: independent AH-Net sessions for each candidate; no cache promotion or fader writes')
-      const candidates = [
-        { channel: 17, label: '0x10 (overlaps input 17; CONTROL)' },
-        { channel: 32, label: '0x1F (overlaps input 32; CONTROL)' },
-        { channel: 102, label: '0x65 (SUB candidate)' },
-        { channel: 107, label: '0x6A (MAIN candidate)' },
-      ]
-      for (const candidate of candidates) {
-        try {
-          let gotPosition = false
-          await readRawSnapshot(this.config.host, [candidate.channel], (_ch, raw) => {
-            gotPosition = true
-            this.log('info', `DEV36 RESULT ${candidate.label}: matched input-format response raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()}; object identity NOT established; cache unchanged`)
-          }, stage => {
-            if (stage.startsWith('CH') || stage.startsWith('RC6 SNAPSHOT FAILURE') || stage.startsWith('DEV36 PROTOCOL')) this.log('info', `DEV36 ${candidate.label}: ${stage}`)
-          }, undefined, true)
-          if (!gotPosition) this.log('warn', `DEV36 RESULT ${candidate.label}: no matching fader response; cache unchanged`)
-        } catch (error) {
-          this.log('warn', `DEV36 RESULT ${candidate.label}: ${error instanceof Error ? error.message : String(error)}; continuing next candidate; cache unchanged`)
-        }
-      }
-      this.log('info', 'DEV36 PROBE finished all four independent candidates. No control cache changes.')
-    } catch (error) {
-      this.log('warn', `DEV35 PROBE stopped without cache changes: ${error instanceof Error ? error.message : String(error)}`)
-    } finally {
-      this.ahnetRunning = false
-    }
-  }
-
-  // Diagnostic only: compare a recent physical MIDI feedback position with a
-  // single CH38 AH-Net snapshot. No fader cache promotion or fader writes.
-  async compareCh38MidiAhnet(): Promise<void> {
-    if (!this.confirmedFaders.has(38) || !this.midiFeedbackAt.has(38)) {
-      this.log('warn', 'CH38 VERIFY: no confirmed MIDI feedback. Move CH38 physically first; no AH-Net attempt used.')
-      return
-    }
-    const beforeAt = this.midiFeedbackAt.get(38)!
-    const beforeValue = this.faderPositions.get(38)
-    if (beforeValue === undefined || Date.now() - beforeAt > 15000) {
-      this.log('warn', 'CH38 VERIFY: MIDI feedback older than 15 seconds. Move CH38 physically first; no AH-Net attempt used.')
-      return
-    }
-    const attemptsBefore = this.ahnetAttempts
-    const startedAt = Date.now()
-    this.log('info', `CH38 VERIFY: MIDI before AH-Net value=${beforeValue} dB=${beforeValue === 0 ? '-inf' : this.midiToDb(beforeValue).toFixed(2)} ageMs=${startedAt-beforeAt}; requesting ONE read-only snapshot`)
-    await this.readExperimentalSnapshot([38])
-    if (this.ahnetAttempts === attemptsBefore) {
-      this.log('warn', 'CH38 VERIFY: AH-Net snapshot did not start (cooldown, safety lock, or disabled); no comparison')
-      return
-    }
-    const readAt = this.ahnetReadingTimes.get(38)
-    const raw = this.ahnetRaw.get(38)
-    const afterAt = this.midiFeedbackAt.get(38)
-    const afterValue = this.faderPositions.get(38)
-    if (readAt === undefined || readAt < startedAt || raw === undefined) {
-      this.log('warn', 'CH38 VERIFY: no fresh AH-Net CH38 response; no comparison')
-      return
-    }
-    if (afterAt !== beforeAt || afterValue !== beforeValue) {
-      this.log('warn', `CH38 VERIFY: fader moved during snapshot; beforeMIDI=${beforeValue} afterMIDI=${afterValue ?? 'unknown'} raw=0x${raw.toString(16).padStart(4,'0').toUpperCase()}; comparison INCONCLUSIVE`)
-      return
-    }
-    if (raw < 0x4A00 || raw > 0x8A00) {
-      this.log('info', `CH38 VERIFY: raw=0x${raw.toString(16).padStart(4,'0').toUpperCase()} outside finite -54..+10 dB; MIDI=${beforeValue}; comparison INCONCLUSIVE (0x0000 remains bottom candidate). NO CACHE PROMOTION. NO FADER WRITES.`)
-      return
-    }
-    const ahDb = (raw - 0x8000) / 256
-    const estimatedMidi = this.dbToMidi(ahDb)
-    const delta = estimatedMidi - beforeValue
-    this.log('info', `CH38 VERIFY RESULT: raw=0x${raw.toString(16).padStart(4,'0').toUpperCase()} ahDb=${ahDb.toFixed(2)} midi=${beforeValue} midiDb=${this.midiToDb(beforeValue).toFixed(2)} estimatedMidi=${estimatedMidi} deltaSteps=${delta} ${Math.abs(delta) <= 2 ? 'AGREEMENT_WITHIN_2_STEPS' : 'DISAGREEMENT'}. NO CACHE PROMOTION. NO FADER WRITES.`)
-  }
-
-  // Manual only. One AH-Net connection per action, no retries, cooldown,
-  // and a strict lifetime cap. A failed request locks reads until module restart.
-  async readExperimentalSnapshot(channels:number[]=Array.from({length:48},(_,i)=>i+1),explicitPlan?:SyncField[]):Promise<void>{
-    if(!this.canScheduleReads()){this.log('warn','DEV185 protected read unavailable');return}
-    if(this.ahnetRunning||this.sceneWriteBusy||this.liveProbeBusy||this.serviceMode!=='recall'){this.log('warn','DEV185 read busy; use queued refresh');return}
-    if(Date.now()-this.productionStats().connectedAt<15000){this.log('warn','DEV185 wait 15s after MIDI connect');return}
-    const plan=explicitPlan??syncPlan(channels,!!this.config.enableMixMixerReadback,this.config.mainMixIndex??0,this.config.subMixIndex??0);if(!plan.length)return;
-    const full=!explicitPlan&&channels.length===48&&Array.from({length:48},(_,i)=>i+1).every(i=>channels.includes(i));
-    this.ahnetAttempts++;this.ahnetLastAttemptAt=Date.now();this.ahnetRunning=true;
-    const epoch=this.cacheEpoch,generation=++this.snapshotGeneration,started=Date.now(),socket=this.socket,config=this.config;
-    const valid=()=>!this.stopping&&this.cacheEpoch===epoch&&this.snapshotGeneration===generation&&this.socket===socket&&this.config===config&&this.isMixerOnline();
-    const fast=createFastSync(config.host,m=>this.log(m.includes('UNCALIBRATED')?'warn':'debug',m));this.activeFastSync=fast;
-    this.activeFields=new Map(plan.map(f=>[fieldKey(f),Infinity]));
-    const previousSyncLabel=this.syncLabel;
-    this.publishSyncLabel('SYNC 0%');this.log('info',`DEV185 READ START ${full?'full':'targeted'} fields=${plan.length}; read only`);
-    try{
-      const includeNames=full&&!!config.autoChannelNames&&(!this.namesReadThisConnection||this.persistentLive());
-      if(includeNames)this.publishChannelNames('READING');
-      const received=await fast.read(plan,valid,(done,total)=>{if(valid()&&(done===total||done%10===0))this.publishSyncLabel(`SYNC ${Math.min(99,Math.floor(done*100/total))}%`)},(f,value,at)=>{
-        if(!valid())return;this.activeFields.set(fieldKey(f),at);this.applyVerifiedField(f,value,at);
-      },includeNames?{objects:channelNamePlan(),complete:values=>{if(valid())this.acceptChannelNames(values)}}:undefined);
-      if(!valid())return;
-      const stats=this.productionStats();if(full)this.lastSyncCoverage=`${received.size}/${plan.length}`;
-      if(full){this.lastFullSyncAt=Date.now();if(received.size===plan.length){stats.syncFull++;stats.syncMs+=Date.now()-started;this.publishSyncLabel('SYNCED')}else{stats.syncPartial++;this.publishSyncLabel(`PARTIAL ${received.size}/${plan.length}`)}this.queueChannelNames()}
-      else{stats.syncPartial++;this.publishSyncLabel(this.pendingFull?'SYNC QUEUED':received.size===plan.length?previousSyncLabel:`PARTIAL ${received.size}/${plan.length}`)}
-      this.log('info',`DEV185 SYNC COMPLETE ${received.size}/${plan.length} validated responses; elapsedMs=${Date.now()-started}`);this.reportMuteCoverage('DEV185 readback');this.updateFaderKnownCount();if(full)this.warmStoreState();
-    }catch(e){if(valid()){this.ahnetFailures++;this.productionStats().syncFailed++;this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.log('warn',`DEV185 AH-Net read failed: ${String(e)}; no automatic retry; MIDI independent`);this.updateFaderKnownCount()}}
-    finally{fast.cancel();if(this.activeFastSync===fast)this.activeFastSync=undefined;this.activeFields.clear();this.ahnetRunning=false;this.wakeReadScheduler()}
-  }
-  private invalidateDerivedState():void {
-    this.publishChannelNames(this.verifiedCatalog?'CACHED — AH-NET PAUSED':'AH-NET PAUSED — no verified names');
-    for(const ch of this.initializedFaders.keys()){this.syncedDb.delete(ch);this.relativeTargets.delete(ch);this.setVariableValues({[`input_${ch}_live_db`]:'unknown',[`input_${ch}_midi_known`]:'unknown',[`input_${ch}_sync_status`]:'AH-Net paused; position unknown'})}
-    for(const ch of this.commandedFaders.keys()){this.faderPositions.delete(ch);this.relativeTargets.delete(ch);this.syncedDb.delete(ch);this.setVariableValues({[`input_${ch}_live_db`]:'unknown',[`input_${ch}_midi_known`]:'unknown',[`input_${ch}_sync_status`]:'AH-Net paused; unconfirmed command'})}
-    this.stopAllFaderHolds();this.commandedFaders.clear();this.pendingWriteAt.clear();this.unverifiedTargets.clear();this.stripPending().clear();this.muteWriteAt.clear()
-    this.initializedFaders.clear();this.ahnetRaw.clear();this.ahnetDecoded.clear();this.ahnetReadingTimes.clear();
-    for(const [key,observation] of this.observedStripMidi)if(observation.source!=='MIDI'){this.observedStripMidi.delete(key);this.confirmedDcaPositions.delete(key)}
-    for(const key of this.muteReadAt.keys()){const [kind,index]=key.split(':');this.invalidateOneMute(kind as SyncKind,Number(index))}
-    this.expiredInputs.clear();this.reportMuteCoverage('AH-Net paused');this.updateFaderKnownCount();
-  }
-  private applyVerifiedField(f:SyncField,value:number|undefined,at:number):void {
-    const {kind,index,type}=f;
-    if(type==='mute'){
-      const key=`${kind}:${index}`,pending=this.muteWriteAt.get(key);
-      if(Math.max(this.muteMidiAt.get(key)??0,this.muteReadAt.get(key)??0)>=at||(pending&&pending.at>=at))return;
-      this.pendingFields.delete(fieldKey(f));
-      if(value===undefined){this.invalidateOneMute(kind,index);this.muteWriteAt.delete(key);return}
-      if(pending){this.log('info',`DEV185 ${key} AH-Net ${pending.desired===(value===1)?'VERIFIED':'MISMATCH'}: requested ${pending.desired}, observed ${value===1}; no retry`);this.muteWriteAt.delete(key)}
-      this.muteReadAt.set(key,at);this.updateMuteState(kind,index,value===1,'AH-Net');return;
-    }
-    if(kind!=='input'){
-      const key=this.stripCacheKey(kind==='dca'?'dca':'mix',kind==='dca'?index:kind==='main'?this.config.mainMixIndex!:this.config.subMixIndex!);
-      if((this.observedStripMidi.get(key)?.at??0)>=at||(this.stripPending().get(key)?.sentAt??0)>=at)return;
-      this.pendingFields.delete(fieldKey(f));
-      if(value===undefined){this.observedStripMidi.delete(key);this.confirmedDcaPositions.delete(key);this.stripPending().delete(key);return}
-      const midi=this.isObservedBottomRaw(value)?0:this.dbToMidi((value-0x8000)/256);this.acceptStripReadback(key,midi,at);return;
-    }
-    const ch=index,pending=this.unverifiedTargets.get(ch);
-    if(Math.max(this.midiFeedbackAt.get(ch)??0,this.ahnetReadingTimes.get(ch)??0)>=at||(pending&&pending.sentAt>=at)||(this.commandedFaders.get(ch)?.at??0)>=at)return;
-    this.pendingFields.delete(fieldKey(f));
-    if(value===undefined){this.pendingWriteAt.delete(ch);this.unverifiedTargets.delete(ch);this.expiredInputs.delete(ch);this.stopFaderHold(ch,1);this.stopFaderHold(ch,-1);this.ahnetRaw.delete(ch);this.ahnetDecoded.delete(ch);this.ahnetReadingTimes.delete(ch);this.initializedFaders.delete(ch);this.syncedDb.delete(ch);this.relativeTargets.delete(ch);this.confirmedFaders.delete(ch);this.commandedFaders.delete(ch);this.faderPositions.delete(ch);this.setVariableValues({[`input_${ch}_status`]:'uncalibrated',[`input_${ch}_sync_status`]:'unverified raw; relative blocked',[`input_${ch}_live_db`]:'unknown',[`input_${ch}_midi_known`]:'unknown'});this.updateFaderKnownCount();return}
-    const db=this.isObservedBottomRaw(value)?-Infinity:(value-0x8000)/256,midi=db===-Infinity?0:this.dbToMidi(db);
-    this.ahnetRaw.set(ch,value);this.ahnetDecoded.set(ch,db);this.ahnetReadingTimes.set(ch,at);
-    this.setVariableValues({[`input_${ch}_db`]:db===-Infinity?'-inf':db.toFixed(2),[`input_${ch}_status`]:'fresh',[`input_${ch}_midi_preview`]:String(midi),[`input_${ch}_midi_difference`]:'unknown'});
-    if(!(this.config.enableReadOnlyCacheInit||this.config.enableSnapshotRelative)&&!pending)return;
-    if(pending){const delta=Math.abs(pending.midi-midi);if(this.expiredInputs.delete(ch))this.productionStats().faderRecoveredAfterTimeout++;if(delta<=1)this.productionStats().faderReadbackVerified++;else this.productionStats().faderMismatches++;this.log(delta<=1?'info':'warn',`DEV185 CH${ch} AH-Net READBACK ${delta<=1?'VERIFIED':'MISMATCH'} requested=${pending.midi} observed=${midi}; no retry`);this.unverifiedTargets.delete(ch);this.pendingWriteAt.delete(ch)}
-    if(this.confirmedFaders.has(ch)&&this.faderPositions.get(ch)===midi)return;
-    this.confirmedFaders.delete(ch);this.commandedFaders.delete(ch);this.faderPositions.delete(ch);this.relativeTargets.delete(ch);this.initializedFaders.set(ch,{midi,readAt:at});if(db===-Infinity)this.syncedDb.delete(ch);else this.syncedDb.set(ch,db);
-    this.setVariableValues({[`input_${ch}_live_db`]:midi===0?'-inf':this.midiToDb(midi).toFixed(1),[`input_${ch}_midi_known`]:String(midi),[`input_${ch}_sync_status`]:this.config.enableSnapshotRelative?'AH-Net calibrated snapshot (relative enabled for 10min)':'AH-Net initialized (read only)'});this.updateFaderKnownCount();
-  }
-
-  async configUpdated(config: ModuleConfig): Promise<void> {
-    this.invalidateUndo()
-    if(!this.sceneWriteBusy&&this.serviceMode.startsWith('fade_'))this.cancelFade();
-    if (this.serviceMode === 'store_select' || this.serviceMode === 'store_confirm') this.cancelStoreSelection()
-    if (this.serviceMode.startsWith('copy_') && this.serviceMode!=='copy_failed' && !this.sceneWriteBusy) this.cancelServiceWorkflow()
-    if (this.config?.host !== String(config.host ?? '').trim()) { closeReadbackSession(); closeMixMixerSession() }
-    this.clearServiceArm()
-    if(!this.sceneWriteBusy&&this.serviceMode!=='copy_failed'){this.selectedCopySource=0;this.selectedCopyDestination=0;this.copyTargets=[]}
-    this.config = normalizeConfig(config)
-    this.reconnectFailures=0
-
-    if ((!this.config.autoSceneReadback && !this.config.autoConnectReadback || !this.config.enableExperimentalRead ||
-        !this.config.confirmExperimentalRead) && this.sceneRefreshTimer) {
-      clearTimeout(this.sceneRefreshTimer)
-      this.sceneRefreshTimer = undefined
-    }
-
-    // Keep custom labels in definitions and already installed smart buttons.
-    this.publishServiceLabels()
-    this.updateActions()
-    this.updateFeedbacks()
-    this.updatePresets()
-    this.checkFeedbacks('operation_progress')
-
-    // Reconnect invalidates caches; transient readback backoff clears on successful connection.
-    this.initializedFaders.clear()
-    this.syncedDb.clear()
-    this.relativeTargets.clear()
-    this.pendingResyncChannels.clear()
-    this.refreshRequestEpoch++
-    this.connect()
-  }
-
-  getConfigFields(): SomeCompanionConfigField[] {
-    return GetConfigFields()
-  }
-
-  updateActions(): void {
-    UpdateActions(this)
-  }
-
-  updateFeedbacks(): void {
-    UpdateFeedbacks(this)
-  }
-
-  updatePresets(): void {
-    UpdatePresets(this)
-  }
-
-  updateVariableDefinitions(): void {
-    UpdateVariableDefinitions(this)
-  }
-
-  async destroy(): Promise<void> {
-    this.clearUndoArm();this.clearUndoResult()
-    this.clearSelectionIdle();this.clearFadeResult();this.clearProactiveFaderTimer();this.clearStoreTimer()
-    this.finishStoreWatch('module shutdown')
-    if (this.copyResultTimer) clearTimeout(this.copyResultTimer)
-    this.copyResultTimer = undefined
-    this.clearServiceArm()
-    this.clearSceneRequestTimer()
-    this.stopAllFaderHolds()
-    if (this.dev53RetryTimer) { clearTimeout(this.dev53RetryTimer); this.dev53RetryTimer = undefined }
-    closeReadbackSession(); closeMixMixerSession()
-    if (this.sceneRefreshTimer) clearTimeout(this.sceneRefreshTimer)
-    this.closeProductionConnection('shutdown');this.logProductionSummary('shutdown total')
-    this.stopping = true
-
-    if (this.ahnetStaleTimer) {
-      clearInterval(this.ahnetStaleTimer)
-      this.ahnetStaleTimer = undefined
-    }
-
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer)
-      this.reconnectTimer = undefined
-    }
-
-    this.stopAllFaderHolds()
-    this.connectGeneration++
-    await this.closePersistent()
-    await this.closeMidi()
-
-    this.resetMidiState()
-    this.log('debug', 'GLD connection closed')
-  }
+	config!: ModuleConfig
+	sceneWritesPaused(): boolean {
+		return !this.config?.protectedReadback
+	}
+	private async waitForSceneNetwork(valid: () => boolean): Promise<void> {
+		// Hold the operator's operation lock while current background work winds down.
+		// No additional network requests are generated by this local wait.
+		const deadline = Date.now() + 150000
+		while (this.ahnetRunning || this.liveProbeBusy || Date.now() - this.productionStats().connectedAt < 15000) {
+			if (!valid() || Date.now() >= deadline)
+				throw new Error('NO WRITE SENT: cancelled or timed out waiting for mixer readback')
+			await new Promise<void>((resolve) => setTimeout(resolve, 100))
+		}
+		if (!valid() || this.ahnetLocked || protectedState(this.config.host).fault || pendingSceneWrite(this.config.host))
+			throw new Error('NO WRITE SENT: mixer offline or protection active')
+	}
+	private reflectSceneProtection(): void {
+		try {
+			if (!protectedState(this.config.host).fault && !pendingSceneWrite(this.config.host)) return
+		} catch (e) {
+			this.log('error', 'DEV187 protection state unreadable: ' + String(e))
+		}
+		this.ahnetLocked = true
+		this.invalidateDerivedState()
+		this.publishSyncLabel('AH-NET PAUSED')
+		this.publishHealth()
+	}
+	private copyAllowed(): boolean {
+		if (!this.canScheduleReads()) return false
+		try {
+			return !protectedState(this.config.host).fault && !pendingSceneWrite(this.config.host)
+		} catch (e) {
+			this.log('error', 'DEV187 recovery record unreadable: ' + String(e))
+			return false
+		}
+	}
+	private sceneWriteBusy = false
+	private nameReadSession?: ReturnType<typeof protectedReader>
+	private namesPublished = false
+	private channelLabels: Record<string, string> = {}
+	private channelNamesStatus = 'NOT READ'
+	getChannelDisplayLabel(kind: 'input' | 'dca', index: number): string {
+		return this.channelLabels[`${kind}_${index}_label`] ?? `${kind === 'input' ? 'CH' : 'DCA'} ${index}`
+	}
+	getChannelNamesStatus(): string {
+		return this.channelNamesStatus
+	}
+	// Catalog is metadata, not an authorization for mixer commands. Retain only
+	// previously validated names from this exact host, with their original timestamp.
+	private verifiedCatalog?: { host: string; json: string }
+	private publishChannelNames(status: string, values?: Record<string, string>): void {
+		const host = this.config?.host
+		if (this.verifiedCatalog && this.verifiedCatalog.host !== host) {
+			this.verifiedCatalog = undefined
+			this.channelLabels = {}
+			this.namesPublished = false
+			values = { ...channelNameValues(), ...values }
+		}
+		this.channelNamesStatus = status
+		if (values) this.channelLabels = { ...this.channelLabels, ...values }
+		const fresh = channelCatalog(host, status, values)
+		if (host && fresh !== CHANNEL_CATALOG_UNAVAILABLE) this.verifiedCatalog = { host, json: fresh }
+		this.setVariableValues({
+			...values,
+			gld_channel_names_status: status,
+			gld_channel_catalog: this.verifiedCatalog?.json ?? CHANNEL_CATALOG_UNAVAILABLE,
+		})
+		this.checkFeedbacks('channel_display')
+	}
+	private acceptChannelNames(raw: ReadonlyMap<string, ReadonlyMap<number, Buffer>>): void {
+		// A DCA label problem must not discard all 48 verified inputs.
+		this.namesReadThisConnection = true
+		try {
+			this.publishChannelNames('64/64 READ', channelNameValues(raw))
+			this.namesPublished = true
+			this.log('info', 'DEV196 CHANNEL NAMES READ OK inputs=48/48 dcas=16/16')
+		} catch (e) {
+			try {
+				const inputs = channelNameValues(raw, true)
+				this.publishChannelNames('48/48 INPUTS READ', inputs)
+				this.namesPublished = true
+				this.log('warn', 'DEV196 DCA name data incomplete; verified input catalog published: ' + String(e))
+			} catch (inputError) {
+				this.publishChannelNames('DATA INVALID — cached labels retained')
+				this.log('warn', 'DEV196 input name validation: ' + String(inputError) + '; no automatic network retry')
+			}
+		}
+	}
+	getServiceSlotDisplayLabel(slot: ServiceSlotId): string {
+		return serviceSlotLabel(this.config, slot)
+	}
+	private publishServiceLabels(): void {
+		this.setVariableValues(
+			Object.fromEntries(SERVICE_SLOTS.map((s) => [`service_${s.id}_label`, this.getServiceSlotDisplayLabel(s.id)])),
+		)
+	}
+	private invalidateChannelNames(): void {
+		this.nameReadSession?.close()
+		this.pendingNames = false
+		if (this.namesPublished || (this.verifiedCatalog && this.verifiedCatalog.host === this.config?.host))
+			this.publishChannelNames('CACHED — not refreshed for this scene')
+		else this.publishChannelNames('NOT READ')
+	}
+	private pendingNames = false
+	private namesReadThisConnection = false
+	private queueChannelNames(): void {
+		if (!this.config.autoChannelNames || this.namesReadThisConnection) return
+		this.pendingNames = true
+		this.wakeReadScheduler()
+	}
+	async refreshChannelNames(automatic = false): Promise<void> {
+		if (this.nameReadSession) return
+		if (!this.canScheduleReads()) {
+			if (!automatic) this.log('warn', 'DEV185 name refresh unavailable: offline, disabled or protected')
+			return
+		}
+		this.pendingNames = true
+		this.wakeReadScheduler()
+	}
+	private async runNameRefresh(): Promise<void> {
+		const socket = this.getConnectedSocket()
+		if (!socket || !this.canScheduleReads()) return
+		const epoch = this.cacheEpoch,
+			config = this.config
+		const valid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.cacheEpoch === epoch &&
+			this.getConnectedSocket() === socket &&
+			this.serviceMode === 'recall' &&
+			!this.sceneWriteBusy &&
+			!this.undoUntil
+		const session = protectedReader(config.host, (m) => this.log('debug', m), MIXER_LIMITS)
+		this.nameReadSession = session
+		this.ahnetRunning = true
+		this.publishChannelNames('READING')
+		try {
+			const result = await session.readMany(channelNamePlan(), valid, () => {})
+			if (!valid()) return
+			this.acceptChannelNames(result.values)
+		} catch (e) {
+			if (valid()) {
+				this.publishChannelNames('READ FAILED — cached labels retained')
+				this.ahnetLocked = true
+				this.invalidateDerivedState()
+				this.publishSyncLabel('AH-NET PAUSED')
+				this.log('warn', `DEV185 CHANNEL NAMES READ FAILED: ${String(e)}; AH-Net paused`)
+			}
+		} finally {
+			session.close()
+			if (this.nameReadSession === session) {
+				this.nameReadSession = undefined
+				this.ahnetRunning = false
+				this.wakeReadScheduler()
+			}
+		}
+	}
+	// DEV173: one verified write operation (including a multi-destination batch).
+	// Durable backup files survive restart; automatic undo deliberately does not.
+	private undoKind?: 'copy' | 'store' | 'fade'
+	private undoJournal?: {
+		host: string
+		socket: Socket
+		config: ModuleConfig
+		entries: { destination: number; id: string; blank: boolean; after?: string }[]
+	}
+	private undoPending = false
+	private undoUntil = 0
+	private undoArmEpoch = 0
+	private undoTimer?: ReturnType<typeof setTimeout>
+	private undoRunning = false
+	private undoDone = 0
+	private undoTotal = 0
+	private undoMessage = ''
+	private undoResultTimer?: ReturnType<typeof setTimeout>
+	private clearUndoResult(): void {
+		if (this.undoResultTimer) clearTimeout(this.undoResultTimer)
+		this.undoResultTimer = undefined
+		this.undoMessage = ''
+	}
+	private scheduleUndoVerifiedClear(): void {
+		if (this.undoResultTimer) clearTimeout(this.undoResultTimer)
+		this.undoResultTimer = undefined
+		if (this.stopping || this.undoMessage !== 'UNDO VERIFIED') return
+		const timer = setTimeout(() => {
+			if (this.undoResultTimer !== timer) return
+			this.undoResultTimer = undefined
+			if (this.stopping || this.undoRunning || this.undoMessage !== 'UNDO VERIFIED') return
+			this.clearUndoResult()
+			this.publishUndo()
+		}, 5000)
+		this.undoResultTimer = timer
+		timer.unref?.()
+	}
+	private clearUndoArm(): void {
+		if (this.undoTimer) clearTimeout(this.undoTimer)
+		this.undoTimer = undefined
+		this.undoUntil = 0
+	}
+	private publishUndo(): void {
+		const u = this.getUndoState()
+		this.setVariableValues({ gld_undo_status: u.status, gld_undo_message: u.text.replace(/\n/g, ' ') })
+		this.checkFeedbacks('scene_undo_state', 'operation_progress')
+	}
+	private invalidateUndo(): void {
+		this.clearUndoArm()
+		this.undoJournal = undefined
+		this.undoPending = false
+		this.clearUndoResult()
+		this.undoKind = undefined
+		this.publishUndo()
+	}
+	private beginUndoWrite(kind: 'copy' | 'store' | 'fade'): void {
+		this.clearFadeResult()
+		this.invalidateUndo()
+		this.undoKind = kind
+		const socket = this.getConnectedSocket()
+		if (socket) {
+			this.undoJournal = { host: this.config.host, socket, config: this.config, entries: [] }
+			this.undoPending = true
+		}
+	}
+	private finishUndoWrite(ok: boolean): void {
+		this.undoPending = false
+		const j = this.undoJournal
+		if (!ok || !j || !j.entries.length || j.entries.some((e) => !e.after)) this.undoJournal = undefined
+		this.publishUndo()
+	}
+	private undoReady(): boolean {
+		const j = this.undoJournal
+		return (
+			!!j &&
+			!this.undoPending &&
+			j.entries.length > 0 &&
+			j.config === this.config &&
+			j.socket === this.getConnectedSocket() &&
+			j.host === this.config.host &&
+			j.entries.every((e) => !e.blank && !!e.after && !this.isSceneProtected(e.destination))
+		)
+	}
+	getUndoState(): { status: string; text: string; bgcolor: number; color: number } {
+		const j = this.undoJournal
+		const nums = j?.entries.map((e) => '#' + e.destination) ?? []
+		const label = nums.slice(0, 3).join(' ') + (nums.length > 3 ? ' +' + (nums.length - 3) : '')
+		if (this.undoRunning)
+			return {
+				status: 'running',
+				text: `UNDOING\n${this.undoDone}/${this.undoTotal}`,
+				bgcolor: 0x286e7a,
+				color: 0xffffff,
+			}
+		if (this.undoMessage)
+			return {
+				status: this.undoMessage === 'UNDO VERIFIED' ? 'verified' : 'failed',
+				text: this.undoMessage,
+				bgcolor: this.undoMessage === 'UNDO VERIFIED' ? 0x247449 : 0x8a3033,
+				color: 0xffffff,
+			}
+		if (
+			this.undoUntil > Date.now() &&
+			this.undoReady() &&
+			!this.sceneWriteBusy &&
+			this.serviceMode === 'recall' &&
+			this.cacheEpoch === this.undoArmEpoch
+		)
+			return { status: 'confirm', text: `CONFIRM UNDO\n${label}`, bgcolor: 0xffd43b, color: 0x171717 }
+		if (this.undoReady() && !this.sceneWriteBusy && this.serviceMode === 'recall')
+			return { status: 'ready', text: `UNDO\n${label}`, bgcolor: 0x286e7a, color: 0xffffff }
+		if (j && !this.undoPending && j.entries.some((e) => e.blank))
+			return { status: 'unavailable', text: 'UNDO\nBLANK SCENE', bgcolor: 0x465160, color: 0xffffff }
+		return { status: 'unavailable', text: 'UNDO\nNOT AVAILABLE', bgcolor: 0x465160, color: 0xffffff }
+	}
+	// The existing command keys offer Undo for the latest operation of the matching kind.
+	// Immediate green result: press to arm. Later: open normal selection, then press the same key.
+	getIntegratedUndo(role: 'copy' | 'store'): { text: string; bgcolor: number; color: number } | undefined {
+		const mode = this.serviceMode
+		if (this.undoRunning)
+			return role === this.undoKind ? this.getUndoState() : { text: 'PLEASE\nWAIT', bgcolor: 0x465160, color: 0xffffff }
+		if (mode === 'recall' && this.undoUntil > Date.now() && this.undoReady() && this.undoArmEpoch === this.cacheEpoch) {
+			return role === this.undoKind ? this.getUndoState() : { text: 'CANCEL\nUNDO', bgcolor: 0xa62a35, color: 0xffffff }
+		}
+		if (role !== this.undoKind) return
+		if (mode === 'recall' && this.undoMessage) return this.getUndoState()
+		if (!this.undoReady() || this.sceneWriteBusy) return
+		const label = (this.undoJournal?.entries ?? [])
+			.slice(0, 3)
+			.map((e) => '#' + e.destination)
+			.join(' ')
+		const more = (this.undoJournal?.entries.length ?? 0) - 3
+		const targets = label + (more > 0 ? ' +' + more : '')
+		if (
+			mode === 'recall' &&
+			((role === 'copy' && this.copyStatus === 'verified') || (role === 'store' && this.storePhase === 'stored'))
+		)
+			return { text: `${role.toUpperCase()} VERIFIED\n${targets}\nPRESS UNDO`, bgcolor: 0x247449, color: 0xffffff }
+		if ((role === 'copy' && mode === 'copy_source') || (role === 'store' && mode === 'store_select'))
+			return { text: `UNDO ${role.toUpperCase()}\n${targets}`, bgcolor: 0x286e7a, color: 0xffffff }
+		return undefined
+	}
+	private async handleIntegratedUndo(role: 'copy' | 'store'): Promise<boolean> {
+		if (this.undoRunning) return true
+		if (
+			this.serviceMode === 'recall' &&
+			this.undoUntil > Date.now() &&
+			this.undoReady() &&
+			this.undoArmEpoch === this.cacheEpoch
+		) {
+			if (role !== this.undoKind) {
+				this.clearUndoArm()
+				this.publishUndo()
+				return true
+			}
+			await this.undoSceneWrite()
+			return true
+		}
+		if (this.serviceMode === 'recall' && this.undoMessage) {
+			const matches = role === this.undoKind
+			this.clearUndoResult()
+			this.publishUndo()
+			return matches
+		}
+		if (!this.getIntegratedUndo(role)) return false
+		// Leave source/destination selection before arming Undo; no scene is recalled.
+		if (this.serviceMode === 'copy_source') this.cancelServiceWorkflow()
+		if (this.serviceMode === 'store_select') this.cancelStoreSelection()
+		if (this.copyStatus === 'verified') this.publishCopyStatus('idle', 'Ready to copy a scene')
+		if (this.storePhase === 'stored') {
+			this.clearStoreTimer()
+			this.resetStoreBatch()
+			this.publishStorePhase('idle')
+		}
+		await this.undoSceneWrite()
+		return true
+	}
+	async undoSceneWrite(): Promise<void> {
+		if (this.undoRunning) return
+		if (this.undoMessage) {
+			this.clearUndoResult()
+			this.publishUndo()
+			return
+		}
+		if (
+			!this.copyAllowed() ||
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.ahnetLocked ||
+			this.serviceMode !== 'recall' ||
+			!this.undoReady()
+		) {
+			this.clearUndoArm()
+			this.publishUndo()
+			this.log(
+				'warn',
+				'DEV173 UNDO unavailable: busy, protected, blank, offline or no verified same-session write; NO WRITE SENT',
+			)
+			return
+		}
+		if (this.undoUntil <= Date.now() || this.undoArmEpoch !== this.cacheEpoch) {
+			this.clearUndoArm()
+			this.undoArmEpoch = this.cacheEpoch
+			this.undoUntil = Date.now() + 20000
+			this.undoTimer = setTimeout(() => {
+				this.clearUndoArm()
+				this.publishUndo()
+			}, 20000)
+			this.undoTimer.unref?.()
+			this.publishUndo()
+			return
+		}
+		const journal = this.undoJournal!,
+			epoch = this.cacheEpoch
+		this.clearUndoArm()
+		this.undoJournal = undefined
+		this.undoRunning = true
+		this.undoDone = 0
+		this.undoTotal = journal.entries.length
+		this.sceneWriteBusy = true
+		this.stopAllFaderHolds()
+		this.publishUndo()
+		this.publishHealth()
+		const valid = () =>
+			!this.stopping &&
+			this.config === journal.config &&
+			this.cacheEpoch === epoch &&
+			this.getConnectedSocket() === journal.socket &&
+			journal.entries.every((e) => !this.isSceneProtected(e.destination))
+		const log = (m: string) => this.log('info', m)
+		let active = 0,
+			uncertain = false
+		try {
+			await this.waitForSceneNetwork(valid)
+			for (const e of journal.entries) {
+				active = e.destination
+				const backup = loadSceneBackup(journal.host, e.id)
+				if (backup.destination !== e.destination || !backup.image || !e.after)
+					throw new Error('Missing original populated scene')
+				try {
+					await protectedUndo(journal.host, e.destination, backup.image, e.after, log, valid, (stage, p) =>
+						this.publishCopyProgress(stage, p),
+					)
+				} catch (err) {
+					uncertain = String(err).includes('WRITE MAY HAVE OCCURRED')
+					throw err
+				}
+				this.undoDone++
+				this.publishUndo()
+			}
+			this.undoMessage = 'UNDO VERIFIED'
+			this.log(
+				'info',
+				`DEV173 UNDO VERIFIED ${this.undoDone}/${this.undoTotal}; original metadata, scene and recall filters restored; no recall`,
+			)
+		} catch (e) {
+			this.reflectSceneProtection()
+			this.undoMessage = this.undoDone || uncertain ? 'UNDO STOPPED\nCHECK SCENES' : 'UNDO BLOCKED\nNO WRITE'
+			this.log(
+				'error',
+				`DEV173 UNDO ${this.undoDone}/${this.undoTotal} restored; Scene ${active}; ${String(e)}; ${uncertain ? 'WRITE MAY HAVE OCCURRED' : this.undoDone ? 'PARTIAL UNDO' : 'NO WRITE SENT'}`,
+			)
+			if (this.undoDone || uncertain) {
+				this.copySource = 0
+				this.copyDestination = active
+				this.copyTargets = journal.entries.map((e) => e.destination)
+				this.batchVerified = journal.entries.slice(0, this.undoDone).map((e) => e.destination)
+				this.batchFailed = active
+				this.copyFailureNoWrite = false
+				this.serviceMode = 'copy_failed'
+				this.publishCopyStatus('failed', 'UNDO STOPPED — inspect scenes before recall')
+				this.publishServiceMode()
+			}
+		} finally {
+			this.undoRunning = false
+			this.sceneWriteBusy = false
+			this.scheduleUndoVerifiedClear()
+			this.publishUndo()
+			this.publishHealth()
+			this.wakeReadScheduler()
+		}
+	}
+
+	isSceneProtected(scene: number): boolean {
+		const list = parseProtectedScenes(this.config.protectedScenes)
+		return !list || list.has(scene) || Number(this.config.blankStoreTemplate ?? 0) === scene
+	}
+	private requireWritableScenes(scenes: readonly number[]): void {
+		if (scenes.some((d) => this.isSceneProtected(d)))
+			throw new Error(`NO WRITE SENT: protected destination or invalid protection list (${scenes.join(', ')})`)
+	}
+	private backupBeforeWrite(
+		host: string,
+		destination: number,
+		image: SceneImage | null,
+		existingId?: string,
+	): ReturnType<BeforeSceneWrite> {
+		this.requireWritableScenes([destination])
+		if (this.config.host !== host || this.stopping) throw new Error('NO WRITE SENT: backup invalidated')
+		let id: string
+		try {
+			id = existingId ?? saveSceneBackup(host, destination, image)
+		} catch (e) {
+			throw new Error(
+				`Scene ${destination} backup failed; verify module filesystem permission and backup folder access: ${String(e)}`,
+				{ cause: e },
+			)
+		}
+		this.log(
+			'info',
+			`DEV167 BACKUP SAVED Scene ${destination} id=${id} ${image ? 'populated' : 'blank (not restorable)'} directory=${backupDirectory(host)}`,
+		)
+		const j = this.undoJournal
+		if (!this.undoPending || !j) return
+		const entry: { destination: number; id: string; blank: boolean; after?: string } = {
+			destination,
+			id,
+			blank: !image,
+		}
+		j.entries.push(entry)
+		return (actual) => {
+			entry.after = sceneFingerprint(actual)
+		}
+	}
+	async restoreBackup(id: string, confirmation: string): Promise<void> {
+		if (this.sceneWritesPaused()) {
+			this.log('warn', 'DEV182 scene writes temporarily unavailable; use the physical GLD')
+			return
+		}
+
+		if (!this.copyAllowed() || this.sceneWriteBusy || this.serviceMode !== 'recall') {
+			this.log('warn', 'DEV167 RESTORE BLOCKED: offline, busy, or Store/readback disabled; NO WRITE SENT')
+			return
+		}
+		const host = this.config.host,
+			epoch = this.cacheEpoch,
+			config = this.config
+		let backup: ReturnType<typeof loadSceneBackup>
+		try {
+			backup = loadSceneBackup(host, id.trim())
+			this.requireWritableScenes([backup.destination])
+			if (!backup.image) throw new Error('Blank backups cannot be restored; use native console scene management')
+			if (confirmation !== `RESTORE ${backup.destination} SAME SHOW`)
+				throw new Error(`Enter RESTORE ${backup.destination} SAME SHOW exactly`)
+		} catch (e) {
+			this.log('warn', `DEV167 RESTORE BLOCKED: ${String(e)}; NO WRITE SENT`)
+			return
+		}
+		this.invalidateUndo()
+		this.sceneWriteBusy = true
+		this.stopAllFaderHolds()
+		this.publishHealth()
+		const valid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.cacheEpoch === epoch &&
+			!!this.getConnectedSocket() &&
+			!this.isSceneProtected(backup.destination)
+		try {
+			await this.waitForSceneNetwork(valid)
+			await protectedTransfer(
+				host,
+				backup.destination,
+				backup.image,
+				(m) => this.log('info', m),
+				valid,
+				() => {},
+				(d, image, id) => this.backupBeforeWrite(host, d, image, id),
+			)
+		} catch (e) {
+			this.productionStats().writeFailures++
+			this.log('error', `DEV167 RESTORE FAILED: ${String(e)}`)
+			if (String(e).includes('WRITE MAY HAVE OCCURRED')) {
+				this.copySource = 0
+				this.copyDestination = backup.destination
+				this.copyTargets = [backup.destination]
+				this.batchVerified = []
+				this.batchFailed = backup.destination
+				this.copyFailureNoWrite = false
+				this.serviceMode = 'copy_failed'
+				this.publishCopyStatus('failed', `RESTORE NOT VERIFIED Scene ${backup.destination}; inspect before recall`)
+				this.publishServiceMode()
+			}
+		} finally {
+			this.reflectSceneProtection()
+			this.sceneWriteBusy = false
+			this.publishHealth()
+			this.wakeReadScheduler()
+		}
+	}
+	private selectionIdleTimer?: ReturnType<typeof setTimeout>
+	private clearSelectionIdle(): void {
+		if (this.selectionIdleTimer) clearTimeout(this.selectionIdleTimer)
+		this.selectionIdleTimer = undefined
+	}
+	private armSelectionIdle(): void {
+		this.clearSelectionIdle()
+		const mode = this.serviceMode
+		if (
+			!['copy_source', 'copy_destination', 'store_select', 'fade_select', 'fade_duration', 'fade_custom'].includes(mode)
+		)
+			return
+		const seconds = normalizeSelectionTimeout(this.config.selectionTimeoutSeconds)
+		this.selectionIdleTimer = setTimeout(() => {
+			this.selectionIdleTimer = undefined
+			if (this.sceneWriteBusy || this.stopping || this.serviceMode !== mode) return
+			this.cancelServiceWorkflow()
+			this.log('info', `DEV167 ${mode} idle timeout after ${seconds}s; recall mode, NO WRITE SENT`)
+		}, seconds * 1000)
+		this.selectionIdleTimer.unref?.()
+	}
+
+	private copyStatus: 'idle' | 'running' | 'verified' | 'failed' = 'idle'
+	private copyResultTimer?: ReturnType<typeof setTimeout>
+	private copyResultGeneration = 0
+	private copySource = 0
+	private copyDestination = 0
+	private copyStage: 'reading' | 'copying' | 'verifying' = 'reading'
+	private copyProgress = 0
+	private copyFailureNoWrite = false
+	private copyProgressPublishedAt = 0
+	getCopyProgress(): { stage: 'reading' | 'copying' | 'verifying'; percent: number; noWrite: boolean } {
+		return { stage: this.copyStage, percent: this.copyProgress, noWrite: this.copyFailureNoWrite }
+	}
+	private publishCopyProgress(stage: typeof this.copyStage, percent: number): void {
+		const previousStage = this.copyStage,
+			previous = this.copyProgress
+		this.copyStage = stage
+		this.copyProgress = Math.max(previous, percent)
+		const now = Date.now()
+		if (
+			previousStage !== stage ||
+			this.copyProgress === 100 ||
+			(this.copyProgress !== previous && now - this.copyProgressPublishedAt >= 125)
+		) {
+			this.copyProgressPublishedAt = now
+			this.checkFeedbacks('operation_progress')
+		}
+	}
+	getStoreFailureNoWrite(): boolean {
+		return this.storeFailureNoWrite
+	}
+	getCopyStatus(): { status: string; source: number; destination: number } {
+		return { status: this.copyStatus, source: this.copySource, destination: this.copyDestination }
+	}
+	private publishCopyStatus(status: 'idle' | 'running' | 'verified' | 'failed', message: string): void {
+		// DEV98: keep a successful result visible briefly, then restore the normal button.
+		// A newer operation cancels the older result timer; never reset a running copy.
+		this.copyResultGeneration++
+		const generation = this.copyResultGeneration
+		if (this.copyResultTimer) clearTimeout(this.copyResultTimer)
+		this.copyResultTimer = undefined
+		this.copyStatus = status
+		if (status === 'running') {
+			this.copyStage = 'reading'
+			this.copyProgress = 0
+			this.copyFailureNoWrite = false
+			this.copyProgressPublishedAt = 0
+		}
+		if (status === 'verified') this.copyProgress = 100
+		if (status === 'verified') {
+			this.copyResultTimer = setTimeout(() => {
+				if (this.stopping || generation !== this.copyResultGeneration || this.copyStatus !== 'verified') return
+				this.publishCopyStatus('idle', 'Ready to copy a scene')
+			}, 5000)
+		}
+		this.setVariableValues({
+			gld_copy_status: status,
+			gld_copy_source: this.copySource ? String(this.copySource) : 'none',
+			gld_copy_destination: this.copyDestination ? String(this.copyDestination) : 'none',
+			gld_copy_message: message,
+		})
+		this.checkFeedbacks(
+			'scene_copy_running',
+			'scene_copy_verified',
+			'scene_copy_failed',
+			'service_copy_running',
+			'service_copy_verified',
+			'service_copy_failed',
+			'operation_progress',
+		)
+		this.publishHealth()
+	}
+	// DEV108: stored-scene control + full asynchronous Scene 0 response observation.
+	private liveProbeBusy = false
+	private previousLiveProbe?: { hash: string; bytes: number; at: number }
+	async diagnosticCaptureLiveScene(controlScene = 58): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
+			this.log('warn', 'DEV108 LIVE READ blocked: module stopping or scene operation in progress')
+			return
+		}
+		if (!this.config.host) {
+			this.log('error', 'DEV108 LIVE READ blocked: mixer host is not configured')
+			return
+		}
+		if (!Number.isInteger(controlScene) || controlScene < 0 || controlScene > 500) {
+			this.log('error', 'DEV108 choose control scene 1–500, or 0 to skip')
+			return
+		}
+		this.liveProbeBusy = true
+		this.log(
+			'info',
+			'DEV108 START: control stored-scene read followed by Scene 0 on SAME session; observe for 10 seconds after last frame, READ ONLY.',
+		)
+		try {
+			const result = await probeLiveSceneRead(
+				this.config.host,
+				(message) => this.log('info', message),
+				controlScene === 0 ? undefined : controlScene,
+			)
+			this.log(
+				'info',
+				`DEV108 CAPTURE COMPLETE: frames=${result.frames}; emptySceneFrames=${result.emptyFrames}; nonemptyChunkSizes=${result.chunks.join('+') || '(none)'}; bytes=${result.bytes}; fullCandidate=${result.hash ? 'YES' : 'NO'}`,
+			)
+			if (result.hash) {
+				const prior = this.previousLiveProbe
+				this.previousLiveProbe = { hash: result.hash, bytes: result.bytes, at: Date.now() }
+				if (prior)
+					this.log(
+						'info',
+						`DEV108 LIVE COMPARISON: ${prior.hash === result.hash ? 'UNCHANGED' : 'CHANGED'} (before=${prior.hash}, now=${result.hash})`,
+					)
+				else
+					this.log(
+						'info',
+						'DEV108 FULL CANDIDATE: change a physical fader and EQ WITHOUT recalling or storing, then press again to compare',
+					)
+			}
+			this.log('info', 'DEV108 READ-ONLY FINISHED: no scene write issued; Store still disabled.')
+		} catch (error) {
+			this.log(
+				'warn',
+				`DEV108 PROBE FAILED: ${error instanceof Error ? error.message : String(error)}; NO scene write sent.`,
+			)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	/** DEV109: starts in background to avoid Companion's five-second button
+	 * callback timeout. The isolated connection is disposed in the transport.
+	 * Logs every stage; no Scene Store or Patch Manager scene writes.
+	 */
+	async diagnosticEditorRegisteredLiveScene(): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
+			this.log('warn', 'DEV109 BLOCKED: another scene operation or probe is running')
+			return
+		}
+		if (!this.config.host) {
+			this.log('error', 'DEV109 BLOCKED: no mixer host configured')
+			return
+		}
+		this.liveProbeBusy = true
+		this.log('info', 'DEV109 START: captured GLD Editor event declarations + read-only Scene 0 probe. No scene write.')
+		try {
+			const result = await probeEditorRegisteredLiveScene(this.config.host, (message) => this.log('info', message))
+			this.log(
+				'info',
+				`DEV109 RESULT: frames=${result.frames} empty=${result.emptyFrames} chunks=${result.chunks.join('+') || '(none)'} bytes=${result.bytes} completeCandidate=${result.hash ? 'YES' : 'NO'}`,
+			)
+			if (result.hash) {
+				const prior = this.previousLiveProbe
+				this.previousLiveProbe = { hash: result.hash, bytes: result.bytes, at: Date.now() }
+				this.log(
+					'info',
+					prior
+						? `DEV109 COMPARE: ${prior.hash === result.hash ? 'UNCHANGED' : 'CHANGED'} before=${prior.hash} after=${result.hash}`
+						: 'DEV109 CANDIDATE: change a fader and EQ WITHOUT storing/recalling, then rerun for a live comparison',
+				)
+			} else {
+				this.log(
+					'warn',
+					'DEV109 EMPTY/INCOMPLETE: Editor event declarations did not establish a complete live state. STORE DISABLED.',
+				)
+			}
+		} catch (error) {
+			this.log('warn', `DEV109 FAILURE: ${error instanceof Error ? error.message : String(error)}; STORE DISABLED.`)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	private sceneReadSession?: ReturnType<typeof protectedSceneReader>
+	private previousStoredSceneProbe?: { scene: number; hash: string }
+	/** DEV186: guarded stored scene backup. Never recalls or writes mixer data. */
+	async diagnosticCompareStoredScene(scene: number): Promise<void> {
+		if (
+			!Number.isInteger(scene) ||
+			scene < 1 ||
+			scene > 500 ||
+			!this.canScheduleReads() ||
+			this.ahnetRunning ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.serviceMode !== 'recall' ||
+			Date.now() - this.productionStats().connectedAt < 15000
+		) {
+			this.log(
+				'warn',
+				'DEV188 saved scene read blocked: invalid scene, offline, protected, or active mixer work; no traffic',
+			)
+			return
+		}
+		const socket = this.getConnectedSocket(),
+			config = this.config,
+			epoch = this.cacheEpoch
+		const valid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.cacheEpoch === epoch &&
+			this.getConnectedSocket() === socket &&
+			this.serviceMode === 'recall' &&
+			!this.sceneWriteBusy &&
+			!this.undoUntil
+		const session = protectedSceneReader(config.host, (m) => this.log('debug', m))
+		this.sceneReadSession = session
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		this.log('info', `DEV186 SAVED SCENE READ START ${scene}; read only, may wait for protection cooldown`)
+		try {
+			const image = await session.read(scene, valid)
+			if (!valid()) return
+			if (!image) {
+				this.log('info', `DEV186 Scene ${scene} is blank; no backup or write`)
+				return
+			}
+			const hash = sceneFingerprint(image)
+			const prior = this.previousStoredSceneProbe
+			// Save locally only after the transport has closed and the full image is validated.
+			try {
+				const id = saveSceneBackup(config.host, scene, image)
+				this.log(
+					'info',
+					`DEV186 SCENE BACKUP OK scene=${scene} id=${id} fingerprint=${hash} ${prior?.scene === scene ? (prior.hash === hash ? 'UNCHANGED' : 'CHANGED') : 'FIRST READ'}; no mixer writes`,
+				)
+				this.previousStoredSceneProbe = { scene, hash }
+			} catch (e) {
+				this.log('warn', 'DEV186 local backup failed: ' + String(e) + '; no mixer writes; no retry')
+			}
+		} catch (e) {
+			if (valid()) {
+				this.ahnetLocked = true
+				this.invalidateDerivedState()
+				this.publishSyncLabel('AH-NET PAUSED')
+				this.log('warn', 'DEV186 saved scene read failed: ' + String(e) + '; AH-Net paused; no retry or writes')
+			}
+		} finally {
+			session.close()
+			if (this.sceneReadSession === session) {
+				this.sceneReadSession = undefined
+				this.liveProbeBusy = false
+				this.ahnetRunning = false
+				this.wakeReadScheduler()
+			}
+		}
+	}
+
+	/** DEV111: independently test known-good Scene 56 (previously captured in
+	 * physical Copy verification) and requested Scene 58, with new PatchLink
+	 * connections, using the identical read protocol. Absolutely read-only.
+	 * This catches individual failures so neither result masks the other.
+	 */
+	async diagnosticSceneReadPair(): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
+			this.log('warn', 'DEV111 BLOCKED: scene operation or another diagnostic is active')
+			return
+		}
+		if (!this.config.host) {
+			this.log('warn', 'DEV111 BLOCKED: mixer host is not configured')
+			return
+		}
+		this.liveProbeBusy = true
+		this.log(
+			'info',
+			'DEV111 START: READ-ONLY comparison, Scene 56 (previously successful) then Scene 58 (requested); fresh Patch Manager connection for EACH.',
+		)
+		const results: { scene: number; status: string; fingerprint?: string }[] = []
+		try {
+			for (const scene of [56, 58]) {
+				if (this.stopping) break
+				this.log('info', `DEV111 BEGIN SCENE ${scene}: establishing independent AH-Net connection`)
+				try {
+					const result = await readStoredSceneDiagnostic(this.config.host, scene, (message) =>
+						this.log('info', message),
+					)
+					results.push({ scene, status: 'VERIFIED', fingerprint: result.hash })
+					this.log('info', `DEV111 SCENE ${scene} VERIFIED: ${result.bytes} content bytes hash=${result.hash}`)
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error)
+					results.push({ scene, status: 'FAILED' })
+					this.log('warn', `DEV111 SCENE ${scene} FAILED: ${message}`)
+				}
+				// Allow console-side Patch Manager registration to settle before a
+				// separate new session. No retry storm and no concurrent probe.
+				await new Promise((resolve) => setTimeout(resolve, 750))
+			}
+			const a = results.find((r) => r.scene === 56)
+			const b = results.find((r) => r.scene === 58)
+			this.log(
+				'info',
+				`DEV111 RESULT: Scene56=${a?.status ?? 'SKIPPED'} Scene58=${b?.status ?? 'SKIPPED'}; ${a?.status === 'VERIFIED' && b?.status === 'FAILED' ? 'Scene-specific read failure: investigate whether Scene 58 is available in stored patch data' : a?.status === 'FAILED' && b?.status === 'FAILED' ? 'Both reads failed: investigate AH-Net session/transport or console-side Patch Manager state' : a?.status === 'VERIFIED' && b?.status === 'VERIFIED' ? 'Both stored scenes readable: next isolate the Scene 0 live path' : 'Mixed result, inspect per-scene transport logs'}. No writes were sent.`,
+			)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	/** DEV112: explain why a saved Scene 58 transfer stops after its first
+	 * 320-byte frame by observing raw TCP receive buffer at the moment of
+	 * timeout. Purely read-only; uses unchanged Copy Scene transport.
+	 */
+	async diagnosticSceneTransferTransport(): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
+			this.log('warn', 'DEV112 BLOCKED: scene operation or another diagnostic is active')
+			return
+		}
+		if (!this.config.host) {
+			this.log('warn', 'DEV112 BLOCKED: mixer host not configured')
+			return
+		}
+		this.liveProbeBusy = true
+		this.log(
+			'info',
+			'DEV112 START: diagnose raw TCP transfer for saved Scene 58; NO scene writes, mixer writes, recalls, or parameter changes.',
+		)
+		try {
+			for (let attempt = 1; attempt <= 2; attempt++) {
+				if (this.stopping) break
+				this.log('info', `DEV112 ATTEMPT ${attempt}/2: fresh AH-Net session, same working Copy Scene read procedure`)
+				try {
+					const result = await readStoredSceneDiagnostic(this.config.host, 58, (message) => this.log('info', message))
+					this.log('info', `DEV112 RESULT: VERIFIED full Scene 58 ${result.bytes} bytes hash=${result.hash}; NO writes`)
+					return
+				} catch (error) {
+					this.log(
+						'warn',
+						`DEV112 ATTEMPT ${attempt}/2 FAILED: ${error instanceof Error ? error.message : String(error)}; no writes`,
+					)
+					if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500))
+				}
+			}
+			this.log(
+				'warn',
+				'DEV112 RESULT: NO COMPLETE SCENE READ. Compare DEV112 TRANSPORT AT FAILURE lines: PARTIAL_FRAME suggests interrupted large transfer; NO_PENDING_BYTES suggests console did not send the next frame. No writes.',
+			)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	/** DEV113: validate the corrected per-connection AH-Net session tag parser,
+	 * then compare two stored scenes on independent, read-only sessions.
+	 * Header contents are logged so that a 320-byte zero header can be distinguished
+	 * from a valid stored scene with a full patch payload.
+	 */
+	async diagnosticDynamicTagAndSceneContents(): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
+			this.log('warn', 'DEV113 BLOCKED: scene operation or another diagnostic is active')
+			return
+		}
+		if (!this.config.host) {
+			this.log('warn', 'DEV113 BLOCKED: mixer host not configured')
+			return
+		}
+		this.liveProbeBusy = true
+		this.log(
+			'info',
+			'DEV113 START: corrected AH-Net dynamic receive tags; comparing saved Scenes 56 and 58 separately. READ ONLY; no writes.',
+		)
+		const results: { scene: number; status: string }[] = []
+		try {
+			for (const scene of [56, 58]) {
+				if (this.stopping) break
+				this.log(
+					'info',
+					`DEV113 TEST SCENE ${scene}: opening fresh Patch Manager session; outgoing request format unchanged`,
+				)
+				try {
+					const result = await readStoredSceneDiagnostic(this.config.host, scene, (message) =>
+						this.log('info', message),
+					)
+					results.push({ scene, status: 'VERIFIED' })
+					this.log(
+						'info',
+						`DEV113 SCENE ${scene} VERIFIED: complete ${result.chunks.join('+')} bytes fingerprint=${result.hash}`,
+					)
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error)
+					results.push({ scene, status: 'FAILED' })
+					this.log(
+						'warn',
+						`DEV113 SCENE ${scene} FAILED: ${message}; see DEV113 SCENE HEADER and DEV113 TRANSPORT AT FAILURE`,
+					)
+				}
+				if (!this.stopping) await new Promise((resolve) => setTimeout(resolve, 800))
+			}
+			const a = results.find((r) => r.scene === 56)
+			const b = results.find((r) => r.scene === 58)
+			this.log(
+				'info',
+				`DEV113 RESULT: Scene56=${a?.status ?? 'SKIPPED'} Scene58=${b?.status ?? 'SKIPPED'}; examine header nonZero counts and receive tags for cause. Read-only. Store remains disabled.`,
+			)
+		} catch (error) {
+			this.log('warn', `DEV113 ERROR: ${error instanceof Error ? error.message : String(error)}; no writes`)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	/** DEV114: read known-good saved Scene 56, then try Scene 0 using the
+	 * SAME working Patch Manager AH-Net session. Detached from action callback
+	 * to avoid Companion's five-second action timeout. No writes anywhere. */
+	async diagnosticVerifiedControlThenLive(): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy) {
+			this.log('warn', 'DEV114 BLOCKED: scene operation or another diagnostic active')
+			return
+		}
+		if (!this.config.host) {
+			this.log('warn', 'DEV114 BLOCKED: mixer host not configured')
+			return
+		}
+		this.liveProbeBusy = true
+		this.log(
+			'info',
+			'DEV114 START: first verify full saved Scene 56 payload, then read candidate LIVE Scene 0 on SAME socket. READ ONLY.',
+		)
+		try {
+			const result = await probeLiveAfterVerifiedStoredScene(this.config.host, (message) => this.log('info', message))
+			if (result.hash) {
+				const prior = this.previousLiveProbe
+				this.previousLiveProbe = { hash: result.hash, bytes: result.bytes, at: Date.now() }
+				this.log(
+					'info',
+					prior
+						? `DEV114 LIVE COMPARE: ${prior.hash === result.hash ? 'UNCHANGED' : 'CHANGED'} prior=${prior.hash} current=${result.hash}; complete-state verification STILL required`
+						: 'DEV114 LIVE CANDIDATE: change a physical fader and EQ without storing or recalling, then run again to compare',
+				)
+			} else {
+				this.log(
+					'warn',
+					'DEV114 LIVE UNAVAILABLE: a fully successful Scene 56 read on the SAME connection did not yield a complete Scene 0 response; do not enable Store.',
+				)
+			}
+		} catch (error) {
+			this.log('warn', `DEV114 FAILED: ${error instanceof Error ? error.message : String(error)}; no writes.`)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	private dev116Previous?: { scene: number; host: string; records: SceneRecord[] }
+	async diagnosticSceneRecordAudit(scene: number): Promise<void> {
+		if (this.stopping || this.sceneWriteBusy || this.liveProbeBusy || !this.config.host) {
+			this.log('warn', 'DEV116 BLOCKED: mixer not configured or scene operation active')
+			return
+		}
+		this.liveProbeBusy = true
+		try {
+			const host = this.config.host
+			const result = await auditSavedSceneRecords(host, scene, (m) => this.log('info', m))
+			const previous = this.dev116Previous
+			if (previous?.scene === scene && previous.host === host) {
+				try {
+					const changes = compareSceneRecords(previous.records, result.records)
+					this.log(
+						'info',
+						`DEV116 COMPARE: changedRecords=${changes.length}; changedBytes=${changes.reduce((sum, r) => sum + r.changedOffsets.length, 0)}`,
+					)
+					for (const change of changes.slice(0, 30))
+						this.log(
+							'info',
+							`DEV116 CHANGE: ${change.name} offsetsWithinBody=${change.changedOffsets.slice(0, 40).join(',')} total=${change.changedOffsets.length}`,
+						)
+				} catch (e) {
+					this.log('warn', `DEV116 COMPARE: ${e instanceof Error ? e.message : String(e)}`)
+				}
+			}
+			this.dev116Previous = { scene, host, records: result.records }
+			this.log('info', 'DEV116 RESULT: PARSED_AND_ROUNDTRIPPED; saved scene only, Store disabled; NO writes')
+		} catch (e) {
+			this.log('warn', `DEV116 RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`)
+		} finally {
+			this.liveProbeBusy = false
+		}
+	}
+
+	async diagnosticCh38Reconstruct(): Promise<void> {
+		if (
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.ahnetRunning ||
+			this.ahnetLocked ||
+			!this.config.host ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		) {
+			this.log('warn', 'DEV117 BLOCKED: mixer unavailable, read disabled, or another operation active')
+			return
+		}
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		const host = this.config.host,
+			epoch = this.cacheEpoch
+		try {
+			const saved = await auditSavedSceneRecords(host, 58, (m) => this.log('info', m))
+			let raw: number | undefined
+			await readRawSnapshot(
+				host,
+				[38],
+				(ch, value) => {
+					if (ch === 38) raw = value
+				},
+				(m) => this.log('debug', m),
+			)
+			if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || raw === undefined)
+				throw new Error('Read invalidated or no fresh CH38 response')
+			const hex = (v: number) => v.toString(16).padStart(4, '0').toUpperCase()
+			this.log('info', `DEV117 LIVE CH38 raw=0x${hex(raw)}; saved scene fingerprint=${saved.hash}`)
+			const r = reconstructCh38Candidate(saved.records, raw)
+			this.log(
+				'info',
+				`DEV117 FIELDS: Input Mixer saved=${hex(r.before[0])} candidate=${hex(r.candidate[0])}; AutoMicMixer saved=${hex(r.before[1])} candidate=${hex(r.candidate[1])}`,
+			)
+			this.log(
+				'info',
+				`DEV117 RESULT: ${r.matches ? 'FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED'} changedRecords=${r.changes.length} changedBytes=${r.changes.reduce((n, c) => n + c.changedOffsets.length, 0)} bytes=${r.content.length}; candidate only; NO writes or cache updates`,
+			)
+		} catch (e) {
+			this.log('warn', `DEV117 RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`)
+		} finally {
+			this.ahnetRunning = false
+			this.liveProbeBusy = false
+		}
+	}
+
+	async diagnosticAllInputFaders(): Promise<void> {
+		if (
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.ahnetRunning ||
+			this.ahnetLocked ||
+			!this.config.host ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		) {
+			this.log('warn', 'DEV118 BLOCKED: mixer unavailable, read disabled, or another operation active')
+			return
+		}
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		const host = this.config.host,
+			epoch = this.cacheEpoch
+		try {
+			const saved = await auditSavedSceneRecords(host, 58, (m) => this.log('info', m))
+			const raw = new Map<number, number>()
+			await readRawSnapshot(
+				host,
+				Array.from({ length: 48 }, (_, i) => i + 1),
+				(ch, value) => {
+					raw.set(ch, value)
+				},
+				(m) => this.log('debug', m),
+			)
+			if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || raw.size !== 48)
+				throw new Error('Read invalidated or incomplete fresh input snapshot')
+			const hex = (v: number) => v.toString(16).padStart(4, '0').toUpperCase()
+			const r = reconstructInputFadersCandidate(saved.records, raw)
+			for (const f of r.fields)
+				this.log(
+					'info',
+					`DEV118 CH${f.ch} raw=${hex(f.raw)} Input Mixer=${hex(f.before[0])}->${hex(f.candidate[0])} AutoMicMixer=${hex(f.before[1])}->${hex(f.candidate[1])} ${f.matches ? 'MATCH' : 'DIFF'}`,
+				)
+			this.log(
+				'info',
+				`DEV118 RESULT: ${r.matches ? 'ALL_FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED'} matched=${r.fields.filter((f) => f.matches).length}/48 changedChannels=${
+					r.fields
+						.filter((f) => !f.matches)
+						.map((f) => f.ch)
+						.join(',') || 'none'
+				} changedRecords=${r.changes.length} changedBytes=${r.changes.reduce((n, c) => n + c.changedOffsets.length, 0)} bytes=${r.content.length} saved=${saved.hash}; candidate only; NO writes or cache updates`,
+			)
+		} catch (e) {
+			this.log('warn', `DEV118 RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`)
+		} finally {
+			this.ahnetRunning = false
+			this.liveProbeBusy = false
+		}
+	}
+
+	async diagnosticAllInputState(extended = false): Promise<void> {
+		if (
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.ahnetRunning ||
+			this.ahnetLocked ||
+			!this.config.host ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		) {
+			this.log('warn', 'DEV121 BLOCKED: mixer unavailable, read disabled, or another operation active')
+			return
+		}
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		const host = this.config.host,
+			epoch = this.cacheEpoch
+		try {
+			const saved = await auditSavedSceneRecords(host, 58, (m) => this.log('info', m))
+			const raw = new Map<number, number>()
+			const valid = () => !this.stopping && this.config.host === host && this.cacheEpoch === epoch
+			for (let attempt = 1; attempt <= 3; attempt++) {
+				if (!valid()) throw new Error('Diagnostic invalidated before registration')
+				raw.clear()
+				try {
+					await readRawSnapshot(
+						host,
+						Array.from({ length: 48 }, (_, i) => i + 1),
+						(ch, value) => {
+							raw.set(ch, value)
+						},
+						(m) =>
+							this.log(
+								/REGISTRATION FRAME|REGISTRATION TAG|REGISTRATION REJECTED|REGISTRATION STATE|SNAPSHOT FAILURE/.test(m)
+									? 'info'
+									: 'debug',
+								m,
+							),
+					)
+					this.log('info', `DEV121 registration/read succeeded attempt=${attempt}/3`)
+					break
+				} catch (e) {
+					const message = e instanceof Error ? e.message : String(e)
+					if (
+						attempt === 3 ||
+						!valid() ||
+						!message.startsWith('AH-Net first registration: First registration mismatch:')
+					)
+						throw e
+					closeReadbackSession()
+					this.log(
+						'warn',
+						`DEV121 registration rejected attempt=${attempt}/3; fresh session retry in ${attempt * 1500}ms: ${message}`,
+					)
+					await new Promise<void>((resolve) => setTimeout(resolve, attempt * 1500))
+				}
+			}
+			if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || raw.size !== 48)
+				throw new Error('Read invalidated or incomplete fresh input snapshot')
+			const mutes = new Map<number, boolean>()
+			await readMuteStates(
+				host,
+				(kind, index, muted) => {
+					if (kind === 'input') mutes.set(index, muted)
+				},
+				(m) => this.log('debug', m),
+				this.config.mainMixIndex ?? 0,
+				this.config.subMixIndex ?? 0,
+			)
+			if (this.stopping || this.config.host !== host || this.cacheEpoch !== epoch || mutes.size !== 48)
+				throw new Error('Read invalidated or incomplete fresh mute snapshot')
+			const hex = (v: number) => v.toString(16).padStart(4, '0').toUpperCase()
+			const r = reconstructInputStateCandidate(saved.records, raw, mutes)
+			for (const f of r.fields)
+				this.log(
+					'info',
+					`DEV121 CH${f.ch} raw=${hex(f.raw)} Input Mixer=${hex(f.before[0])}->${hex(f.candidate[0])} AutoMicMixer=${hex(f.before[1])}->${hex(f.candidate[1])} ${f.matches ? 'MATCH' : 'DIFF'}`,
+				)
+			for (const f of r.muteFields)
+				this.log('info', `DEV121 MUTE CH${f.ch} ${f.before}->${f.candidate} ${f.matches ? 'MATCH' : 'DIFF'}`)
+			this.log(
+				'info',
+				`DEV121 RESULT: ${r.matches ? 'ALL_FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED'} muteMatched=${r.muteFields.filter((f) => f.matches).length}/48 faderMatched=${r.fields.filter((f) => f.matches).length}/48 changedMuteChannels=${
+					r.muteFields
+						.filter((f) => !f.matches)
+						.map((f) => f.ch)
+						.join(',') || 'none'
+				} changedChannels=${
+					r.fields
+						.filter((f) => !f.matches)
+						.map((f) => f.ch)
+						.join(',') || 'none'
+				} changedRecords=${r.changes.length} changedBytes=${r.changes.reduce((n, c) => n + c.changedOffsets.length, 0)} bytes=${r.content.length} saved=${saved.hash}; candidate only; NO writes or cache updates`,
+			)
+			if (extended) {
+				const values = new Map<string, Map<number, number>>()
+				for (const object of stripObjects()) {
+					if (!valid()) throw new Error('DEV122 diagnostic invalidated')
+					try {
+						values.set(object.name, await readStripObject(host, object.name, object.fields, (m) => this.log('info', m)))
+					} catch (e) {
+						this.log('warn', `DEV122 OBJECT UNAVAILABLE ${object.name}: ${String(e)}`)
+					}
+				}
+				if (!valid()) throw new Error('DEV122 diagnostic invalidated after reads')
+				for (const object of stripObjects()) {
+					const rec = saved.records.find((r) => r.name === object.name)
+					if (rec)
+						this.log(
+							'info',
+							`DEV122 SAVED RECORD ${object.name} bytes=${rec.body.length} hex=${rec.body.toString('hex')}`,
+						)
+				}
+				const extra = reconstructStripCandidates(parseSceneRecords(r.content), values)
+				for (const f of extra.fields)
+					this.log(
+						'info',
+						`DEV122 FIELD ${f.label} parameter=0x${hex(f.parameter)} offset=${f.offset} raw=${f.raw === undefined ? '?' : hex(f.raw)} saved=${f.before === undefined ? '?' : hex(f.before)} candidate=${f.candidate === undefined ? '?' : hex(f.candidate)} ${f.error ? 'UNKNOWN ' + f.error : f.matches ? 'MATCH' : 'DIFF'}${f.width === 1 ? ' provisional mute mapping' : ''}`,
+					)
+				for (const object of stripObjects()) {
+					const fs = extra.fields.filter((f) => f.object === object.name)
+					this.log(
+						'info',
+						`DEV122 COVERAGE ${object.name}: read=${fs.filter((f) => f.raw !== undefined).length}/${fs.length} matched=${fs.filter((f) => f.matches).length}/${fs.length} unknown=${fs.filter((f) => f.error).length}`,
+					)
+				}
+				this.log(
+					'info',
+					`DEV122 RESULT: ${extra.complete ? (extra.matches && r.matches ? 'ALL_CANDIDATE_FIELDS_MATCH_SAVED' : 'CANDIDATE_DIFFERS_FROM_SAVED') : 'INCOMPLETE_CANDIDATE'} inputs=${r.matches ? 'MATCH' : 'DIFF'} extraFields=${extra.fields.length} unknown=${extra.fields.filter((f) => f.error).length} changedBytes=${compareSceneRecords(saved.records, parseSceneRecords(extra.content)).reduce((n, c) => n + c.changedOffsets.length, 0)}; candidate only; layout gaps remain; NO writes or cache updates`,
+				)
+			}
+		} catch (e) {
+			this.log(
+				'warn',
+				`${extended ? 'DEV122' : 'DEV121'} RESULT: INCOMPLETE ${e instanceof Error ? e.message : String(e)}; NO writes`,
+			)
+		} finally {
+			this.ahnetRunning = false
+			this.liveProbeBusy = false
+		}
+	}
+
+	/** DEV125: bounded targeted processing audit. No mixer writes, no cache promotion. */
+	async diagnosticProcessing(selection: string): Promise<void> {
+		if (
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.ahnetRunning ||
+			this.ahnetLocked ||
+			!this.config.host ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		) {
+			this.log('warn', 'DEV125 BLOCKED: mixer unavailable, read disabled, or another operation active')
+			return
+		}
+		const channels = [...new Set(selection.split(',').map((x) => Number(x.trim())))]
+		if (!channels.length || channels.length > 4 || channels.some((x) => !Number.isInteger(x) || x < 1 || x > 48)) {
+			this.log('warn', 'DEV125 BLOCKED: specify 1–4 input numbers separated by commas')
+			return
+		}
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		const host = this.config.host,
+			epoch = this.cacheEpoch
+		const valid = () => !this.stopping && this.config.host === host && this.cacheEpoch === epoch
+		try {
+			const saved = await auditSavedSceneRecords(host, 58, (m) => this.log('info', m))
+			const objects = processingObjects(channels),
+				values = new Map<string, Map<number, Buffer>>()
+			this.log(
+				'info',
+				`DEV125 START channels=${channels.join(',')} objects=${objects.length} saved=${saved.hash}; keep mixer unchanged until complete`,
+			)
+			const session = createProcessingSession(host, (m) => this.log('info', m))
+			const recovery = await (async () => {
+				try {
+					return await readProcessingWithRecovery(
+						objects,
+						async (object, fields) => session.read(object.name, fields),
+						valid,
+						(m) => this.log('info', m),
+					)
+				} finally {
+					session.close()
+					this.log('info', `DEV125 TRANSPORT TOTAL ${session.connections}`)
+				}
+			})()
+			for (const [name, fields] of recovery.values) values.set(name, fields)
+			this.log(
+				'info',
+				`DEV125 RECOVERY attempts=${recovery.attempts} retries=${recovery.retries} incompleteObjects=${recovery.incomplete} halted=${recovery.halted}`,
+			)
+			if (!valid()) throw new Error('Diagnostic invalidated after reads')
+			const a = auditProcessing(saved.records, objects, values)
+			for (const o of objects) {
+				const rec = saved.records.find((r) => r.name === o.name)
+				if (rec) this.log('info', `DEV125 SAVED ${o.name} hex=${rec.body.toString('hex')}`)
+			}
+			for (const f of a.fields)
+				this.log(
+					'info',
+					`DEV125 FIELD ${f.name} param=0x${f.parameter.toString(16)} offset=${f.offset} raw=${f.raw ?? '?'} saved=${f.before ?? '?'} candidate=${f.candidate ?? '?'} ${f.status}${f.error ? ' ' + f.error : ''}`,
+				)
+			for (const family of new Set(objects.map((o) => o.family))) {
+				const fs = a.fields.filter((f) => f.family === family)
+				this.log(
+					'info',
+					`DEV125 COVERAGE ${family} match=${fs.filter((f) => f.status === 'MATCH').length} diff=${fs.filter((f) => f.status === 'DIFF').length} observed=${fs.filter((f) => f.status === 'OBSERVED').length} unknown=${fs.filter((f) => f.status === 'UNKNOWN').length}`,
+				)
+			}
+			const counts = {
+				match: a.fields.filter((f) => f.status === 'MATCH').length,
+				diff: a.fields.filter((f) => f.status === 'DIFF').length,
+				observed: a.fields.filter((f) => f.status === 'OBSERVED').length,
+				unknown: a.fields.filter((f) => f.status === 'UNKNOWN').length,
+			}
+			const bytes = [...a.covered.values()].reduce((n, s) => n + s.size, 0)
+			this.log(
+				'info',
+				`DEV125 RESULT: ${counts.unknown ? 'INCOMPLETE' : counts.diff ? 'CANDIDATE_DIFFERS_FROM_SAVED' : 'MAPPED_FIELDS_MATCH_SAVED'} ${JSON.stringify(counts)} coveredRecordBodyBytes=${bytes}/${a.bodyBytes} records=${a.covered.size}/${saved.records.length} changedBytes=${a.changes.reduce((n, c) => n + c.changedOffsets.length, 0)}; processing only, not whole scene; NO writes or cache updates`,
+			)
+		} catch (e) {
+			this.log('warn', `DEV125 RESULT: INCOMPLETE ${String(e)}; NO writes`)
+		} finally {
+			this.ahnetRunning = false
+			this.liveProbeBusy = false
+		}
+	}
+
+	async diagnosticPreviousStore59(): Promise<void> {
+		if (
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.ahnetRunning ||
+			this.ahnetLocked ||
+			!this.config.host ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		) {
+			this.log('warn', 'DEV133 BLOCKED: mixer unavailable or another operation active')
+			return
+		}
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		const host = this.config.host,
+			epoch = this.cacheEpoch
+		try {
+			await inspectPreviousStore59(
+				host,
+				() => !this.stopping && this.config.host === host && this.cacheEpoch === epoch,
+				(m) => this.log('info', m),
+			)
+		} catch (e) {
+			this.log('warn', `DEV133 PREVIOUS STORE INCOMPLETE ${String(e)}; NO writes`)
+		} finally {
+			this.ahnetRunning = false
+			this.liveProbeBusy = false
+		}
+	}
+
+	/** DEV131: combined mapped-state audit over one shared read transport. */
+	async diagnosticPersistentProbe(): Promise<void> {
+		this.log(
+			'info',
+			'DEV152 persistent-session experiment archived; LIVE TEST is disabled. Normal Store, Copy and Sync unchanged.',
+		)
+	}
+
+	/** Read-only evidence for previously ambiguous routing fields. Never used by Store. */
+	async diagnosticRoutingEvidence(baseline: number, oracle: number, channelText: string): Promise<void> {
+		if (
+			this.stopping ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.ahnetRunning ||
+			this.ahnetLocked ||
+			!this.config.host ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		) {
+			this.log('warn', 'DEV158 ROUTING BLOCKED: unavailable or busy')
+			return
+		}
+		this.liveProbeBusy = true
+		this.ahnetRunning = true
+		const host = this.config.host,
+			epoch = this.cacheEpoch
+		const valid = () => !this.stopping && this.config.host === host && this.cacheEpoch === epoch
+		try {
+			const channels = parseEvidenceChannels(channelText)
+			if (
+				!Number.isInteger(baseline) ||
+				baseline < 1 ||
+				baseline > 500 ||
+				!Number.isInteger(oracle) ||
+				oracle < 0 ||
+				oracle > 500 ||
+				oracle === baseline
+			)
+				throw new Error('Invalid baseline or Editor scene')
+			const log = (m: string) => this.log('info', m)
+			const saved = await readEvidenceScene(
+				`baseline=${baseline}`,
+				async () => auditSavedSceneRecords(host, baseline, log),
+				valid,
+				log,
+			)
+			const reference = oracle
+				? await readEvidenceScene(
+						`reference=${oracle}`,
+						async () => auditSavedSceneRecords(host, oracle, log),
+						valid,
+						log,
+					)
+				: saved
+			const fields = routingEvidenceFields(channels),
+				session = createProcessingSession(host, log, undefined, 8, false, false, false, true)
+			let values = new Map<number, Buffer>()
+			try {
+				const result = await collectEvidence(
+					fields,
+					async (pending) => session.read('Input Mixer', pending),
+					valid,
+					log,
+				)
+				values = result.values
+			} finally {
+				session.close()
+			}
+			const report = routingEvidenceReport(saved.records, reference.records, channels, values)
+			for (const row of report.rows) this.log('info', `DEV158 ROUTING CHANNEL ${JSON.stringify(row)}`)
+			// Log full before/after bodies only for changed, relevant records. No assumptions about opaque bytes.
+			if (oracle) {
+				for (const r of saved.records) {
+					const after = reference.records.find((x) => x.name === r.name)
+					if (!after || r.body.equals(after.body)) continue
+					if (
+						/^(Input Mixer|AutoMicMixer|DCA Levels|Mix Mixer|FX Return Mixer|Graphic EQ|Compressor|Gate|.*Strip Assignment)/.test(
+							r.name,
+						)
+					)
+						this.log(
+							'info',
+							`DEV158 RECORD DELTA ${JSON.stringify({ name: r.name, before: r.body.toString('hex'), editor: after.body.toString('hex') })}`,
+						)
+				}
+			}
+			this.log(
+				'info',
+				`DEV158 ROUTING RESULT ${report.missing ? 'INCOMPLETE' : 'COMPLETE'} baseline=${baseline} oracle=${oracle} channels=${channels.join(',')} received=${report.received}/${report.requested}; NO writes or cache updates`,
+			)
+		} catch (e) {
+			this.log('warn', `DEV158 ROUTING INCOMPLETE ${String(e)}; NO writes`)
+		} finally {
+			this.liveProbeBusy = false
+			this.ahnetRunning = false
+		}
+	}
+
+	async diagnosticFullSnapshot(
+		oracleScene = 0,
+		storeConfirmed = false,
+		baseline = 58,
+		standalone?: {
+			destination: number
+			confirmation: string
+			allowSame?: boolean
+			onNoChanges?: () => void
+			stage?: (phase: 'storing' | 'verifying') => void
+			batch?: { targets: readonly number[]; callbacks: StoreBatchCallbacks }
+		},
+	): Promise<boolean> {
+		if (!standalone || oracleScene || storeConfirmed) {
+			this.log('warn', 'DEV188 legacy full audit/experimental Store disabled; use protected production Store')
+			return false
+		}
+		const batch = standalone.batch,
+			targets = batch?.targets ?? [standalone.destination]
+		if (
+			!this.copyAllowed() ||
+			!this.config.enableServicePartialStore ||
+			this.sceneWriteBusy ||
+			(!batch && this.serviceMode !== 'recall')
+		) {
+			this.log('warn', 'DEV188 STORE BLOCKED: offline, protected, busy or Store disabled; NO WRITE SENT')
+			return false
+		}
+		if (
+			!validateStandaloneDestination(baseline, standalone.destination, standalone.confirmation, standalone.allowSame)
+		) {
+			this.log('warn', 'DEV188 STORE BLOCKED: invalid destination or missing confirmation')
+			return false
+		}
+		try {
+			this.requireWritableScenes([...targets])
+		} catch (e) {
+			this.log('warn', String(e))
+			return false
+		}
+		const host = this.config.host,
+			config = this.config,
+			epoch = this.cacheEpoch,
+			socket = this.getConnectedSocket()
+		this.sceneWriteBusy = true
+		this.stopAllFaderHolds()
+		this.beginUndoWrite('store')
+		let undoOk = false,
+			started = false
+		if (!batch) {
+			this.storeMovementRevision = 0
+			this.serviceMode = 'store_running'
+			this.storeActive = targets[0]
+			this.storeDestination = targets[0]
+			this.publishStorePhase('reading')
+			this.publishServiceMode()
+		}
+		const connectionValid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.cacheEpoch === epoch &&
+			!!socket &&
+			this.getConnectedSocket() === socket &&
+			targets.every((d) => !this.isSceneProtected(d))
+		const guard = createStoreMovementGuard(true, () => this.storeMovementRevision ?? 0, connectionValid)
+		const valid = guard.valid
+		try {
+			await this.waitForSceneNetwork(valid)
+			if (this.persistentLive() && (this.unverifiedTargets.size || this.stripPending().size || this.muteWriteAt.size))
+				throw new Error('NO WRITE SENT: pending mixer command not yet observed; allow feedback to settle')
+			let pct = -1
+			await protectedStore(
+				host,
+				targets,
+				Number(config.blankStoreTemplate ?? 0),
+				valid,
+				(m) => this.log(/(?: RX bytes=| TX bytes=)/.test(m) ? 'debug' : 'info', m),
+				{
+					active: (d) => {
+						this.storeActive = d
+						batch?.callbacks.active(d)
+					},
+					progress: (done, total) => {
+						const next = Math.floor((done * 100) / total)
+						if (next !== pct) {
+							pct = next
+							this.publishStoreProgress(next)
+						}
+					},
+					captured: () => {
+						guard.beginUpload()
+						batch?.callbacks.captured()
+					},
+					stage: (p) => {
+						if (p === 'storing') started = true
+						if (batch) batch.callbacks.stage(p)
+						else {
+							standalone.stage?.(p)
+							this.publishStorePhase(p)
+						}
+					},
+					verified: (d, wrote) => {
+						if (batch) batch.callbacks.verified(d, wrote)
+						else if (!wrote) standalone.onNoChanges?.()
+					},
+				},
+				(d, image, id) => this.backupBeforeWrite(host, d, image, id),
+				batch || baseline === standalone.destination ? undefined : baseline,
+			)
+			undoOk = true
+			this.log('info', `DEV188 STORE VERIFIED ${targets.join(', ')}; partial mapped Store; no recall`)
+			return true
+		} catch (e) {
+			this.reflectSceneProtection()
+			this.log(
+				'warn',
+				`DEV188 STORE STOPPED: ${String(e)}${guard.movementInvalidated() ? '; mixer moved during capture' : ''}`,
+			)
+			return false
+		} finally {
+			this.sceneWriteBusy = false
+			this.finishUndoWrite(undoOk)
+			if (!batch) {
+				this.storeFailureNoWrite = !started
+				this.serviceMode = undoOk ? 'recall' : 'store_failed'
+				this.publishStorePhase(undoOk ? 'stored' : 'failed')
+				this.publishServiceMode()
+			}
+			this.wakeReadScheduler()
+		}
+	}
+
+	// DEV105: passive observation on the EXISTING MIDI-over-TCP socket.
+	// This is NOT AH-Net and cannot reveal an undocumented AH-Net Store opcode.
+	private storeWatchTimer?: ReturnType<typeof setTimeout>
+	private storeWatchStart = 0
+	private storeWatchBytes = 0
+	private storeWatchChunks = 0
+	private storeWatchSamples = 0
+	private storeWatchUnique = new Set<string>()
+	async diagnosticWatchPhysicalStore(scene: number): Promise<void> {
+		if (this.stopping || this.storeWatchTimer) {
+			this.log('warn', 'DEV105 WATCH unavailable: module stopping or observer already running')
+			return
+		}
+		if (!Number.isInteger(scene) || scene < 1 || scene > 500) {
+			this.log('warn', 'DEV105 WATCH: choose a disposable scene number 1–500')
+			return
+		}
+		const socket = this.getConnectedSocket()
+		if (!socket) {
+			this.log('warn', 'DEV105 WATCH: persistent MIDI connection unavailable; no observation started')
+			return
+		}
+		this.storeWatchStart = Date.now()
+		this.storeWatchBytes = 0
+		this.storeWatchChunks = 0
+		this.storeWatchSamples = 0
+		this.storeWatchUnique.clear()
+		this.log(
+			'info',
+			`DEV105 OBSERVING Scene ${scene}: using EXISTING MIDI-over-TCP connection for 30 seconds. Press physical STORE now. No commands sent by observer. NOTE: this does not observe AH-Net.`,
+		)
+		this.storeWatchTimer = setTimeout(() => this.finishStoreWatch('30-second window completed'), 30000)
+	}
+	private observeStoreMidi(data: Buffer): void {
+		if (!this.storeWatchTimer || this.stopping) return
+		this.storeWatchChunks++
+		this.storeWatchBytes += data.length
+		const prefix = data.subarray(0, Math.min(48, data.length)).toString('hex').toUpperCase()
+		const signature = `${data.length}:${prefix}`
+		if (!this.storeWatchUnique.has(signature)) {
+			this.storeWatchUnique.add(signature)
+			if (this.storeWatchSamples < 35) {
+				this.storeWatchSamples++
+				this.log(
+					'info',
+					`DEV105 MIDI RX sample ${this.storeWatchSamples}: elapsed=${Date.now() - this.storeWatchStart}ms bytes=${data.length} hexPrefix=${prefix}${data.length > 48 ? ' (truncated)' : ''}`,
+				)
+			}
+		}
+	}
+	private finishStoreWatch(reason: string): void {
+		if (!this.storeWatchTimer) return
+		clearTimeout(this.storeWatchTimer)
+		this.storeWatchTimer = undefined
+		this.log(
+			'info',
+			`DEV105 OBSERVATION COMPLETE (${reason}): ${this.storeWatchChunks} TCP chunks, ${this.storeWatchBytes} bytes, ${this.storeWatchUnique.size} distinct chunk signatures. MIDI only; absence of Store-specific data is inconclusive. No commands sent by observer.`,
+		)
+	}
+
+	async sceneWrite(
+		operation: 'store' | 'copy',
+		destination: number,
+		source: number | undefined,
+		confirmed: boolean,
+	): Promise<void> {
+		if (operation === 'store') {
+			if (!confirmed) {
+				this.log('warn', 'DEV188 Store requires overwrite confirmation')
+				return
+			}
+			await this.diagnosticFullSnapshot(0, false, destination, {
+				destination,
+				confirmation: `OVERWRITE ${destination} PARTIAL`,
+				allowSame: true,
+			})
+			return
+		}
+		if (!this.copyAllowed()) {
+			this.log(
+				'warn',
+				'DEV188 Copy unavailable: AH-Net disabled, offline, protected or unresolved prior write; no traffic',
+			)
+			return
+		}
+
+		if (this.sceneWriteBusy || this.stopping || this.serviceMode !== 'recall') {
+			this.log('warn', 'Scene copy rejected: another scene copy or shutdown is in progress')
+			return
+		}
+		this.batchVerified = []
+		this.copyTargets = []
+		this.batchFailed = 0
+		this.copyFailureNoWrite = true
+		this.copySource = source ?? 0
+		this.copyDestination = destination
+		if (
+			!Number.isInteger(source) ||
+			source! < 1 ||
+			source! > 500 ||
+			!Number.isInteger(destination) ||
+			destination < 1 ||
+			destination > 500
+		) {
+			this.publishCopyStatus('failed', 'Invalid scene number (use 1–500)')
+			this.log('error', 'Copy requires valid source and destination scene numbers 1–500')
+			return
+		}
+		if (source === destination) {
+			this.publishCopyStatus('failed', 'Source and destination must differ')
+			this.log('error', 'Copy rejected: source and destination are identical')
+			return
+		}
+		if (!confirmed) {
+			this.publishCopyStatus('failed', 'Overwrite not authorized')
+			this.log('warn', 'Copy refused: destination overwrite acknowledgement required')
+			return
+		}
+		if (this.isSceneProtected(destination)) {
+			this.publishCopyStatus('failed', 'Protected destination — no write sent')
+			this.log('warn', 'DEV167 Copy blocked: protected destination or invalid protection list')
+			return
+		}
+		if (this.ahnetLocked) {
+			this.publishCopyStatus('failed', 'AH-Net paused — no write sent')
+			return
+		}
+		if (!this.getConnectedSocket()) {
+			this.publishCopyStatus('failed', 'Mixer offline — no write sent')
+			return
+		}
+		const host = this.config.host,
+			epoch = this.cacheEpoch,
+			config = this.config
+		const socket = this.getConnectedSocket()
+		const valid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.config.host === host &&
+			this.cacheEpoch === epoch &&
+			!!socket &&
+			this.getConnectedSocket() === socket &&
+			!this.isSceneProtected(destination)
+		this.sceneWriteBusy = true
+		this.stopAllFaderHolds()
+		this.beginUndoWrite('copy')
+		let undoOk = false
+		this.publishCopyStatus('running', `Copying ${source} → ${destination}…`)
+		this.log('info', `DEV91 COPY START: Scene ${source} → Scene ${destination}; destination WILL be overwritten`)
+		try {
+			await this.waitForSceneNetwork(valid)
+			const verified = await protectedCopy(
+				host,
+				source!,
+				destination,
+				(message) => this.log('info', message),
+				(stage, percent) => this.publishCopyProgress(stage, percent),
+				valid,
+				(d, image, id) => this.backupBeforeWrite(host, d, image, id),
+			)
+			if (!verified) throw new Error('Copy returned no verification')
+			undoOk = true
+			this.publishCopyStatus('verified', `VERIFIED ${source} → ${destination}`)
+			this.log('info', `DEV91 COPY VERIFIED: Scene ${source} → Scene ${destination}`)
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error)
+			this.copyFailureNoWrite = reason.startsWith('NO WRITE SENT:')
+			this.publishCopyStatus('failed', `COPY NOT VERIFIED: ${reason}`)
+			this.reflectSceneProtection()
+			this.log('error', `DEV91 COPY NOT VERIFIED: Scene ${source} → Scene ${destination}: ${reason}`)
+		} finally {
+			this.sceneWriteBusy = false
+			this.finishUndoWrite(undoOk)
+			this.wakeReadScheduler()
+		}
+	}
+
+	// DEV93: Independent selection workspace; selecting never recalls or writes.
+	// DEV94: One set of service buttons; the copy workflow determines their purpose.
+	private serviceMode:
+		| 'recall'
+		| 'copy_source'
+		| 'copy_destination'
+		| 'copy_ready'
+		| 'copy_failed'
+		| 'store_select'
+		| 'store_confirm'
+		| 'store_running'
+		| 'store_failed'
+		| 'fade_select'
+		| 'fade_duration'
+		| 'fade_custom'
+		| 'fade_running'
+		| 'fade_failed' = 'recall'
+	getServiceMode(): string {
+		return this.serviceMode
+	}
+	private publishServiceMode(): void {
+		const prompt =
+			this.serviceMode === 'fade_select'
+				? 'FADE — select scenes, then press FADE'
+				: this.serviceMode === 'fade_duration'
+					? 'CROSSFADE — choose duration'
+					: this.serviceMode === 'fade_custom'
+						? `CROSSFADE — ${customFade(this.fadeDraftTicks).label}, adjust ±0.5s then APPLY`
+						: this.serviceMode === 'fade_running'
+							? 'FADE — verifying saved scenes'
+							: this.serviceMode === 'fade_failed'
+								? 'FADE STOPPED — check log/scenes; acknowledge with FADE'
+								: this.serviceMode === 'copy_ready' && this.copyStatus === 'running'
+									? `COPYING ${this.batchVerified.length}/${this.getCopyTargets().length} verified — please wait`
+									: this.serviceMode === 'store_failed'
+										? this.storeFailureNoWrite
+											? 'STORE ABORTED — NO WRITE SENT; CANCEL to acknowledge'
+											: 'STORE NOT VERIFIED — inspect destination before recall; CANCEL to acknowledge'
+										: this.serviceMode === 'store_select'
+											? 'PARTIAL STORE — select destinations'
+											: this.serviceMode === 'store_confirm'
+												? `OVERWRITE ${this.getStoreTargets().join(', ')}? press yellow STORE (20s)`
+												: this.serviceMode === 'store_running'
+													? `PARTIAL STORE — ${this.getStoreBatchState().verified.length}/${this.getStoreTargets().length} verified; keep mixer unchanged`
+													: this.serviceMode === 'recall'
+														? 'RECALL — select a scene'
+														: this.serviceMode === 'copy_source'
+															? 'COPY FROM — select source scene'
+															: this.serviceMode === 'copy_destination'
+																? 'COPY TO — select one or more targets'
+																: this.serviceMode === 'copy_failed'
+																	? 'COPY STOPPED — inspect results; press CANCEL to acknowledge'
+																	: `CONFIRM: ${this.selectedCopySource} → ${this.getCopyTargets().join(', ')} | press yellow COPY (20s)`
+		if (this.serviceMode !== 'recall') this.clearUndoArm()
+		this.publishUndo()
+		this.setVariableValues({ gld_service_mode: this.serviceMode, gld_service_prompt: prompt })
+		this.checkFeedbacks(
+			'service_mode_source',
+			'service_mode_destination',
+			'service_mode_ready',
+			'service_button_source',
+			'service_button_destination',
+			'service_button_ready',
+			'service_button_recall',
+			'service_button_active',
+			'service_store_select',
+			'service_store_confirm',
+			'service_store_locked',
+			'service_store_target',
+			'service_store_control_select',
+			'service_store_control_confirm',
+			'service_store_phase',
+			'operation_progress',
+		)
+		if (this.serviceMode === 'recall') this.wakeReadScheduler()
+	}
+	private fadeTargets: number[] = []
+	private fadeDraftTicks = CUSTOM_FADE_DEFAULT
+	private fadeVerified: number[] = []
+	private fadeResult = ''
+	private fadeTimer?: ReturnType<typeof setTimeout>
+	private clearFadeResult(): void {
+		if (this.fadeTimer) clearTimeout(this.fadeTimer)
+		this.fadeTimer = undefined
+		this.fadeResult = ''
+	}
+	private cancelFade(): void {
+		if (this.sceneWriteBusy) return
+		this.clearSelectionIdle()
+		this.clearFadeResult()
+		this.fadeTargets = []
+		this.fadeVerified = []
+		this.fadeDraftTicks = CUSTOM_FADE_DEFAULT
+		this.serviceMode = 'recall'
+		this.publishServiceMode()
+	}
+	getFadeButtonStyle(role: string, slot?: ServiceSlotId): { text: string; bgcolor: number; color: number } | undefined {
+		const mode = this.serviceMode,
+			scene = slot ? this.getServiceScene(slot) : 0,
+			label = slot ? this.getServiceSlotDisplayLabel(slot) : ''
+		const style = (text: string, bgcolor = 0x286e7a, color = 0xffffff) => ({ text, bgcolor, color })
+		if (role === 'fade' && mode === 'recall') {
+			if (!this.isMixerOnline()) return style('FADE\nOFFLINE', 0x96333b)
+			if (this.sceneWritesPaused()) return style('FADE\nPAUSED', 0x383838)
+			if (this.undoKind === 'fade' && (this.undoRunning || this.undoUntil || this.undoMessage))
+				return this.getUndoState()
+			if (this.fadeResult && this.undoKind === 'fade') return style(this.fadeResult, 0x247449)
+			return style('SET CROSSFADE\nDURATION')
+		}
+		if (!mode.startsWith('fade_')) return role === 'fade' ? style('PLEASE\nWAIT', 0x465160) : undefined
+		if (role === 'copy' || role === 'store')
+			return style(
+				['fade_select', 'fade_duration', 'fade_custom'].includes(mode) ? 'CANCEL\nFADE' : 'PLEASE\nWAIT',
+				0x465160,
+			)
+		if (role === 'fade') {
+			if (mode === 'fade_select')
+				return this.fadeTargets.length
+					? style(`SET FADE\n${this.fadeTargets.length} selected`, 0xffd43b, 0x171717)
+					: style('CANCEL\nSELECT SCENES', 0xa62a35)
+			if (mode === 'fade_duration') return style('CANCEL\nCHOOSE TIME', 0xa62a35)
+			if (mode === 'fade_custom') return style('CANCEL\nCUSTOM', 0xa62a35)
+			if (mode === 'fade_failed') return style('FADE STOPPED\nACKNOWLEDGE', 0x96333b)
+			return style(`SETTING FADE\n${this.fadeVerified.length}/${this.fadeTargets.length}`)
+		}
+		if (role !== 'slot' || !slot) return
+		if (mode === 'fade_duration') {
+			const i = SERVICE_SLOTS.findIndex((s) => s.id === slot)
+			const preset = FADE_PRESETS[i]
+			const experimental = this.config.enableExperimentalFade === true
+			return preset
+				? !experimental && (i === 1 || i === 5)
+					? style(`${preset.label}\nOPT-IN`, 0x383838)
+					: style(preset.label, 0x245e91)
+				: i === FADE_CUSTOM_INDEX
+					? experimental
+						? style('CUSTOM', 0x286e7a)
+						: style('CUSTOM\nOPT-IN', 0x383838)
+					: i === SERVICE_SLOTS.length - 1
+						? style('BACK', 0x465160)
+						: style('—', 0x383838)
+		}
+		if (mode === 'fade_custom') {
+			const i = SERVICE_SLOTS.findIndex((s) => s.id === slot),
+				k = FADE_CUSTOM_KEYS
+			if (i === k.minus) return style('− 0.5s', this.fadeDraftTicks === 0 ? 0x383838 : 0x245e91)
+			if (i === k.value) return style(`DURATION\n${customFade(this.fadeDraftTicks).label}`, 0x286e7a)
+			if (i === k.plus) return style('+ 0.5s', this.fadeDraftTicks === CUSTOM_FADE_MAX ? 0x383838 : 0x245e91)
+			if (i === k.apply)
+				return style(
+					`APPLY\n${customFade(this.fadeDraftTicks).label}\n${this.fadeTargets.length} selected`,
+					0xffd43b,
+					0x171717,
+				)
+			if (i === k.back || i === SERVICE_SLOTS.length - 1) return style('BACK', 0x465160)
+			return style('—', 0x383838)
+		}
+		if (mode === 'fade_select')
+			return !scene || this.isSceneProtected(scene)
+				? style(`${!scene ? 'NOT SET' : 'PROTECTED'}\n${label}`, 0x383838)
+				: this.fadeTargets.includes(scene)
+					? style(`SELECTED\n${label}\nCROSSFADE`, 0xffd43b, 0x171717)
+					: style(`SET ${label}\nCROSSFADE`, 0x79562c)
+		if (mode === 'fade_failed')
+			return style(
+				`${this.fadeVerified.includes(scene) ? 'VERIFIED' : this.fadeTargets.includes(scene) ? 'CHECK' : 'WAIT'}\n${label}`,
+				this.fadeVerified.includes(scene) ? 0x247449 : 0x96333b,
+			)
+		return style(
+			`${this.fadeVerified.includes(scene) ? 'VERIFIED' : 'WAIT'}\n${label}`,
+			this.fadeVerified.includes(scene) ? 0x247449 : 0x465160,
+		)
+	}
+	async serviceFadeButtonPress(): Promise<void> {
+		if (this.sceneWriteBusy || this.stopping || this.undoRunning) return
+		if (
+			this.serviceMode === 'fade_failed' ||
+			this.serviceMode === 'fade_duration' ||
+			this.serviceMode === 'fade_custom'
+		) {
+			this.cancelFade()
+			return
+		}
+		if (this.serviceMode === 'fade_select') {
+			if (!this.fadeTargets.length) {
+				this.cancelFade()
+				return
+			}
+			this.serviceMode = 'fade_duration'
+			this.armSelectionIdle()
+			this.publishServiceMode()
+			return
+		}
+		if (this.serviceMode !== 'recall') return
+		if (this.undoUntil) {
+			if (this.undoKind === 'fade') {
+				await this.undoSceneWrite()
+				return
+			}
+			this.clearUndoArm()
+			this.publishUndo()
+			return
+		}
+		if (this.undoKind === 'fade' && this.undoMessage) {
+			this.clearUndoResult()
+			this.publishUndo()
+			return
+		}
+		if (this.fadeResult && this.undoKind === 'fade' && this.undoReady()) {
+			this.clearFadeResult()
+			await this.undoSceneWrite()
+			return
+		}
+		if (!this.copyAllowed() || !this.getConnectedSocket() || !persistentHealthy(this.config.host)) {
+			this.log('warn', 'DEV193 Fade unavailable: requires healthy persistent connection; NO WRITE SENT')
+			return
+		}
+		this.clearFadeResult()
+		this.fadeTargets = []
+		this.fadeVerified = []
+		this.fadeDraftTicks = CUSTOM_FADE_DEFAULT
+		this.serviceMode = 'fade_select'
+		this.armSelectionIdle()
+		this.publishServiceMode()
+	}
+	private async fadeSlotPress(slot: ServiceSlotId): Promise<void> {
+		if (this.sceneWriteBusy || this.stopping) return
+		if (this.serviceMode === 'fade_select') {
+			const scene = this.getServiceScene(slot)
+			if (!validServiceScene(scene) || this.isSceneProtected(scene)) return
+			this.fadeTargets = this.fadeTargets.includes(scene)
+				? this.fadeTargets.filter((d) => d !== scene)
+				: [...this.fadeTargets, scene]
+			this.armSelectionIdle()
+			this.publishServiceMode()
+			return
+		}
+		const index = SERVICE_SLOTS.findIndex((s) => s.id === slot)
+		if (this.serviceMode === 'fade_custom') {
+			const k = FADE_CUSTOM_KEYS
+			if (index === k.minus || index === k.plus) {
+				this.fadeDraftTicks = adjustFade(this.fadeDraftTicks, index === k.minus ? -1 : 1)
+				this.armSelectionIdle()
+				this.publishServiceMode()
+				return
+			}
+			if (index === k.back || index === SERVICE_SLOTS.length - 1) {
+				this.serviceMode = 'fade_duration'
+				this.armSelectionIdle()
+				this.publishServiceMode()
+				return
+			}
+			if (index === k.apply) await this.applyFade(customFade(this.fadeDraftTicks))
+			return
+		}
+		if (this.serviceMode !== 'fade_duration') return
+		if (index === SERVICE_SLOTS.length - 1) {
+			this.serviceMode = 'fade_select'
+			this.armSelectionIdle()
+			this.publishServiceMode()
+			return
+		}
+		if (index === FADE_CUSTOM_INDEX) {
+			if (this.config.enableExperimentalFade !== true) {
+				this.log('warn', 'Custom crossfade requires opt-in in Connection Settings')
+				return
+			}
+			this.serviceMode = 'fade_custom'
+			this.armSelectionIdle()
+			this.publishServiceMode()
+			return
+		}
+		const preset = FADE_PRESETS[index]
+		if (preset) {
+			if (this.config.enableExperimentalFade !== true && (index === 1 || index === 5)) {
+				this.log('warn', 'Additional crossfade presets require opt-in in Connection Settings')
+				return
+			}
+			await this.applyFade(preset)
+		}
+	}
+	private async applyFade(preset: FadeChoice): Promise<void> {
+		if (this.sceneWriteBusy || this.stopping || !['fade_duration', 'fade_custom'].includes(this.serviceMode)) return
+		if (
+			this.config.enableExperimentalFade !== true &&
+			(this.serviceMode === 'fade_custom' || !FADE_PRESETS.some((p, i) => i !== 1 && i !== 5 && p.raw === preset.raw))
+		) {
+			this.log('warn', 'Unvalidated crossfade duration blocked; enable experimental durations in Connection Settings')
+			return
+		}
+		const targets = [...this.fadeTargets],
+			config = this.config,
+			host = config.host,
+			epoch = this.cacheEpoch,
+			socket = this.getConnectedSocket()
+		const valid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.cacheEpoch === epoch &&
+			!!socket &&
+			this.getConnectedSocket() === socket &&
+			persistentHealthy(host) &&
+			targets.every((d) => !this.isSceneProtected(d) && SERVICE_SLOTS.some((s) => this.getServiceScene(s.id) === d))
+		if (!targets.length || !this.copyAllowed() || !valid()) {
+			this.cancelFade()
+			return
+		}
+		this.clearSelectionIdle()
+		this.sceneWriteBusy = true
+		this.serviceMode = 'fade_running'
+		this.fadeVerified = []
+		this.beginUndoWrite('fade')
+		this.stopAllFaderHolds()
+		this.publishServiceMode()
+		this.publishHealth()
+		let ok = false
+		try {
+			await this.waitForSceneNetwork(valid)
+			await protectedFadeBatch(
+				host,
+				targets,
+				preset.raw,
+				(m) => this.log('info', m),
+				valid,
+				(d, image, id) => this.backupBeforeWrite(host, d, image, id),
+				(d) => {
+					this.fadeVerified.push(d)
+					this.publishServiceMode()
+				},
+			)
+			ok = true
+			this.log('info', `DEV193 FADE VERIFIED ${preset.label} scenes=${targets.join(',')} no recall`)
+		} catch (e) {
+			this.reflectSceneProtection()
+			this.productionStats().writeFailures++
+			this.log('error', `DEV193 FADE STOPPED ${this.fadeVerified.length}/${targets.length} verified: ${String(e)}`)
+		} finally {
+			this.sceneWriteBusy = false
+			this.finishUndoWrite(ok)
+			this.serviceMode = ok ? 'recall' : 'fade_failed'
+			if (ok) {
+				this.fadeResult = `FADE SET\n${preset.label} · ${targets.length}\n${this.undoReady() ? 'PRESS UNDO' : 'VERIFIED'}`
+				this.fadeTimer = setTimeout(() => {
+					this.clearFadeResult()
+					this.checkFeedbacks('operation_progress')
+				}, 5000)
+				this.fadeTimer.unref?.()
+			}
+			this.publishServiceMode()
+			this.publishHealth()
+			this.wakeReadScheduler()
+		}
+	}
+	async serviceCopyButtonPress(): Promise<void> {
+		if (this.serviceMode.startsWith('fade_')) {
+			if (!this.sceneWriteBusy && this.serviceMode !== 'fade_failed') this.cancelFade()
+			return
+		}
+		if (!this.copyAllowed()) {
+			this.log('warn', 'DEV188 Copy unavailable: check GLD Health for offline/protection; no write sent')
+			return
+		}
+
+		if (this.sceneWriteBusy || this.stopping || this.serviceMode === 'store_running') return
+		if (
+			(this.getIntegratedUndo('copy') || (this.serviceMode === 'recall' && this.undoMessage)) &&
+			(await this.handleIntegratedUndo('copy'))
+		)
+			return
+		if (this.serviceMode.startsWith('store_')) {
+			this.cancelStoreSelection()
+			return
+		}
+		if (this.serviceMode === 'recall') {
+			this.beginServiceCopy()
+			return
+		}
+		if (this.serviceMode === 'copy_ready') {
+			void this.confirmCopyBatch()
+			return
+		}
+		this.cancelServiceWorkflow()
+	}
+	beginServiceCopy(): void {
+		if (this.serviceMode.startsWith('fade_')) return
+		if (!this.copyAllowed()) {
+			this.log('warn', 'DEV188 Copy unavailable')
+			return
+		}
+		if (
+			this.sceneWriteBusy ||
+			this.stopping ||
+			this.serviceMode.startsWith('store_') ||
+			this.serviceMode === 'copy_failed'
+		) {
+			this.log('warn', 'Copy setup unavailable during a transfer')
+			return
+		}
+		if (this.storePhase === 'stored') {
+			this.clearStoreTimer()
+			this.resetStoreBatch()
+			this.publishStorePhase('idle')
+		}
+		this.cancelServiceCopy()
+		this.selectedCopySource = 0
+		this.selectedCopyDestination = 0
+		this.copyTargets = []
+		this.batchVerified = []
+		this.batchFailed = 0
+		this.copyConfirmSlot = undefined
+		if (this.copyStatus !== 'idle') this.publishCopyStatus('idle', 'Ready to copy a scene')
+		this.serviceMode = 'copy_source'
+		this.armSelectionIdle()
+		this.publishSelection()
+		this.publishServiceMode()
+		this.log('info', 'DEV97 COPY SCENE: choose the SOURCE using any service button (no recall)')
+	}
+	cancelServiceWorkflow(): void {
+		if (this.sceneWriteBusy) return
+		if (this.serviceMode.startsWith('fade_')) {
+			this.cancelFade()
+			return
+		}
+		if (this.undoUntil) {
+			this.clearUndoArm()
+			this.publishUndo()
+		}
+		if (this.serviceMode === 'store_running') {
+			this.log('warn', 'DEV135 Store in progress; cancellation unavailable')
+			return
+		}
+		if (this.serviceMode.startsWith('store_')) {
+			this.cancelStoreSelection()
+			return
+		}
+		this.clearSelectionIdle()
+		this.cancelServiceCopy()
+		const failed = this.serviceMode === 'copy_failed'
+		this.copyConfirmSlot = undefined
+		this.selectedCopySource = 0
+		this.selectedCopyDestination = 0
+		this.copyTargets = []
+		this.serviceMode = 'recall'
+		if (failed) this.publishCopyStatus('idle', 'Copy result acknowledged; see log for details')
+		this.publishSelection()
+		this.log('info', 'DEV160 returned to RECALL mode; no new write sent')
+	}
+	serviceScenePress(slot: ServiceSlotId): void {
+		if (this.undoRunning) return
+		if (this.serviceMode.startsWith('fade_')) {
+			void this.fadeSlotPress(slot)
+			return
+		}
+		if (this.undoUntil) {
+			this.clearUndoArm()
+			this.publishUndo()
+		}
+		if (this.serviceMode.startsWith('store_')) {
+			void this.serviceStoreDestination(slot)
+			return
+		}
+		if (this.serviceMode === 'recall') {
+			this.recallServiceSlot(slot)
+			return
+		}
+		if (this.serviceMode === 'copy_failed') return
+		if (this.sceneWriteBusy) {
+			this.log('warn', 'Service selection blocked during copy')
+			return
+		}
+		if (this.serviceMode === 'copy_source') {
+			const scene = this.getServiceScene(slot)
+			if (!scene) {
+				this.log('warn', `DEV94 SOURCE unassigned: ${slot}`)
+				return
+			}
+			this.selectCopySlot('source', slot)
+			this.serviceMode = 'copy_destination'
+			this.armSelectionIdle()
+			this.publishServiceMode()
+			this.log('info', `DEV94 SOURCE scene ${scene} selected; tap a DESTINATION button (no recall)`)
+		} else if (this.serviceMode === 'copy_destination' || this.serviceMode === 'copy_ready') {
+			const scene = this.getServiceScene(slot)
+			if (!scene) {
+				this.log('warn', `DEV94 DESTINATION unassigned: ${slot}`)
+				return
+			}
+			if (scene === this.selectedCopySource) {
+				this.log('warn', 'DEV94 destination cannot equal source')
+				return
+			}
+			this.toggleCopyTarget(scene)
+			this.copyConfirmSlot = this.getCopyTargets().includes(scene) ? slot : undefined
+		}
+	}
+	private storeMovementRevision = 0
+	getStoreMovementDetected(): boolean {
+		return (this.storeMovementRevision ?? 0) > 0
+	}
+	private noteStoreMovement(label: string): void {
+		if (this.serviceMode !== 'store_running' || this.storePhase !== 'reading') return
+		this.storeMovementRevision = (this.storeMovementRevision ?? 0) + 1
+		if (this.storeMovementRevision === 1)
+			this.log('warn', `DEV161 observed ${label} during Store snapshot; will abort before upload`)
+	}
+	private storeFailureNoWrite = false
+	private storeNoChanges = false
+	getStoreNoChanges(): boolean {
+		return this.storeNoChanges
+	}
+	private storeTargets: number[] = []
+	private storeVerified: number[] = []
+	private storeActive = 0
+	private storeFailed = 0
+	private storeWritten = 0
+	getStoreTargets(): number[] {
+		return [...(this.storeTargets ?? [])]
+	}
+	getStoreBatchState(): { targets: number[]; verified: number[]; active: number; failed: number; written: number } {
+		return {
+			targets: this.getStoreTargets(),
+			verified: [...(this.storeVerified ?? [])],
+			active: this.storeActive ?? 0,
+			failed: this.storeFailed ?? 0,
+			written: this.storeWritten ?? 0,
+		}
+	}
+	private resetStoreBatch(): void {
+		this.storeTargets = []
+		this.storeVerified = []
+		this.storeActive = 0
+		this.storeFailed = 0
+		this.storeWritten = 0
+	}
+	private storeSlot?: ServiceSlotId
+	private storeDestination = 0
+	private storeUntil = 0
+	private storeEpoch = 0
+	private storeTimer?: ReturnType<typeof setTimeout>
+	private storePhase: 'idle' | 'reading' | 'storing' | 'verifying' | 'stored' | 'failed' = 'idle'
+	private storeProgress = 0
+	private storeProgressPublishedAt = 0
+	getStoreProgress(): number {
+		return this.storeProgress
+	}
+	private publishStoreProgress(percent: number): void {
+		const previous = this.storeProgress
+		this.storeProgress = percent
+		const now = Date.now()
+		if (percent !== 0 && percent !== 100 && (percent === previous || now - this.storeProgressPublishedAt < 125)) return
+		this.storeProgressPublishedAt = now
+		this.setVariableValues({ gld_service_store_progress: `${percent}%` })
+		this.checkFeedbacks('operation_progress')
+	}
+	getServiceStorePhase(): string {
+		return this.storePhase
+	}
+	getServiceStoreSlot(): ServiceSlotId | undefined {
+		return this.storeSlot
+	}
+	private clearStoreTimer(): void {
+		if (this.storeTimer) clearTimeout(this.storeTimer)
+		this.storeTimer = undefined
+		this.storeUntil = 0
+	}
+	private publishStorePhase(phase: typeof this.storePhase): void {
+		this.storePhase = phase
+		this.storeProgressPublishedAt = 0
+		if (phase === 'reading' || phase === 'idle') this.storeNoChanges = false
+		this.storeProgress =
+			phase === 'reading' ? 0 : phase === 'storing' || phase === 'verifying' || phase === 'stored' ? 100 : 0
+		this.setVariableValues({
+			gld_service_store_status: phase,
+			gld_service_store_progress:
+				phase === 'reading' ? '0%' : phase === 'storing' || phase === 'verifying' || phase === 'stored' ? '100%' : '—',
+			gld_service_store_destination: this.storeDestination ? String(this.storeDestination) : 'none',
+		})
+		this.checkFeedbacks('service_store_phase', 'service_store_target', 'operation_progress')
+		this.publishHealth()
+	}
+	private cancelStoreSelection(): void {
+		this.clearSelectionIdle()
+		this.clearStoreTimer()
+		this.resetStoreBatch()
+		this.storeSlot = undefined
+		this.storeDestination = 0
+		this.serviceMode = 'recall'
+		this.publishStorePhase('idle')
+		this.publishServiceMode()
+		this.log('info', 'DEV135 Store mode cleared; no new write sent')
+	}
+	private canServiceStore(): boolean {
+		return !!this.config.enableServicePartialStore && this.copyAllowed() && !this.sceneWriteBusy
+	}
+	serviceStoreButtonPress(): void | Promise<void> {
+		if (this.serviceMode.startsWith('fade_')) {
+			if (!this.sceneWriteBusy && this.serviceMode !== 'fade_failed') this.cancelFade()
+			return
+		}
+		if (this.sceneWritesPaused()) {
+			this.log('warn', 'DEV182 scene writes temporarily unavailable; use the physical GLD')
+			return
+		}
+
+		if (this.sceneWriteBusy || this.stopping) return
+		if (this.getIntegratedUndo('store') || (this.serviceMode === 'recall' && this.undoMessage)) {
+			return this.handleIntegratedUndo('store').then(async (handled) => {
+				if (!handled) return this.serviceStoreButtonPress()
+			})
+		}
+		if (this.serviceMode.startsWith('copy_')) {
+			this.cancelServiceWorkflow()
+			return
+		}
+		if (this.serviceMode === 'store_running') return
+		if (this.serviceMode === 'store_confirm') {
+			void this.confirmStoreBatch()
+			return
+		}
+		if (this.serviceMode === 'store_select' || this.serviceMode === 'store_failed') {
+			this.cancelStoreSelection()
+			return
+		}
+		if (this.serviceMode !== 'recall' || !this.canServiceStore()) {
+			this.log(
+				'warn',
+				'DEV135 Store blocked: enable experimental partial Store and readback, connect mixer, finish other operations',
+			)
+			return
+		}
+		this.clearStoreTimer()
+		this.resetStoreBatch()
+		this.storeSlot = undefined
+		this.storeDestination = 0
+		this.storeEpoch = this.cacheEpoch
+		this.serviceMode = 'store_select'
+		this.armSelectionIdle()
+		this.publishStorePhase('idle')
+		this.publishServiceMode()
+		this.log(
+			'warn',
+			'DEV164 PARTIAL STORE: toggle destinations; yellow STORE confirms all. Each destination retains its own unmapped data. No recall.',
+		)
+	}
+	async serviceStoreDestination(slot: ServiceSlotId): Promise<void> {
+		if (this.serviceMode !== 'store_select' && this.serviceMode !== 'store_confirm') return
+		const scene = this.getServiceScene(slot)
+		if (!scene) {
+			this.log('warn', 'DEV162 unassigned destination')
+			return
+		}
+		if (this.isSceneProtected(scene)) {
+			this.log('warn', `DEV167 Scene ${scene} protected; no write sent`)
+			return
+		}
+		if (!this.canServiceStore() || this.storeEpoch !== this.cacheEpoch) {
+			this.cancelStoreSelection()
+			return
+		}
+		if (this.serviceMode === 'store_confirm' && Date.now() >= this.storeUntil) {
+			this.cancelStoreSelection()
+			return
+		}
+		const targets = this.getStoreTargets()
+		this.storeTargets = targets.includes(scene) ? targets.filter((d) => d !== scene) : [...targets, scene]
+		this.clearStoreTimer()
+		this.storeSlot = undefined
+		this.storeDestination = this.storeTargets[0] ?? 0
+		this.serviceMode = this.storeTargets.length ? 'store_confirm' : 'store_select'
+		this.armSelectionIdle()
+		if (this.storeTargets.length) {
+			this.storeUntil = Date.now() + 20000
+			this.storeTimer = setTimeout(() => {
+				this.cancelStoreSelection()
+				this.log('info', 'DEV162 Store confirmation expired; no writes')
+			}, 20000)
+		}
+		this.publishStorePhase('idle')
+		this.publishServiceMode()
+		this.log('info', `DEV162 selected Store destinations: ${this.storeTargets.join(', ') || 'none'}; no writes`)
+	}
+	private async confirmStoreBatch(): Promise<void> {
+		if (this.serviceMode !== 'store_confirm') return
+		const targets = this.getStoreTargets()
+		if (
+			!targets.length ||
+			targets.some((d) => this.isSceneProtected(d)) ||
+			Date.now() >= this.storeUntil ||
+			!this.canServiceStore() ||
+			this.storeEpoch !== this.cacheEpoch ||
+			targets.some((d) => !SERVICE_SLOTS.some((s) => this.getServiceScene(s.id) === d))
+		) {
+			this.cancelStoreSelection()
+			return
+		}
+		this.clearSelectionIdle()
+		this.clearStoreTimer()
+		this.storeMovementRevision = 0
+		this.storeVerified = []
+		this.storeFailed = 0
+		this.storeWritten = 0
+		this.storeActive = targets[0]
+		this.serviceMode = 'store_running'
+		this.stopAllFaderHolds()
+		this.publishStorePhase('reading')
+		this.publishServiceMode()
+		let ok = false,
+			writeMayHaveOccurred = false
+		const scene = targets[0]
+		const attempt = async () =>
+			this.diagnosticFullSnapshot(0, false, scene, {
+				destination: scene,
+				confirmation: `OVERWRITE ${scene} PARTIAL`,
+				allowSame: true,
+				batch: {
+					targets,
+					callbacks: {
+						active: (d) => {
+							this.storeActive = d
+							this.storeDestination = d
+							this.storeSlot = SERVICE_SLOTS.find((s) => this.getServiceScene(s.id) === d)?.id
+							this.publishServiceMode()
+						},
+						captured: () => {
+							this.publishStorePhase('storing')
+							this.publishServiceMode()
+						},
+						stage: (phase) => {
+							if (phase === 'storing') writeMayHaveOccurred = true
+							this.publishStorePhase(phase)
+						},
+						verified: (d, wrote) => {
+							this.storeVerified.push(d)
+							this.productionStats().storeVerified++
+							if (wrote) this.storeWritten++
+							this.publishServiceMode()
+							this.log(
+								'info',
+								`DEV162 ${wrote ? 'STORED' : 'NO CHANGES'} Scene ${d}; ${this.storeVerified.length}/${targets.length} verified`,
+							)
+						},
+					},
+				},
+			})
+		try {
+			ok = await attempt()
+		} catch (e) {
+			this.log('error', `DEV162 Store error: ${String(e)}`)
+		} finally {
+			ok = ok && this.storeVerified.length === targets.length
+			this.storeFailureNoWrite = !ok && !writeMayHaveOccurred
+			this.storeFailed = ok ? 0 : this.storeActive
+			this.storeNoChanges = ok && this.storeWritten === 0
+			if (!ok) this.productionStats().writeFailures++
+			this.serviceMode = ok ? 'recall' : 'store_failed'
+			this.publishStorePhase(ok ? 'stored' : 'failed')
+			this.publishServiceMode()
+			this.log(
+				ok ? 'info' : 'warn',
+				`DEV162 STORE RESULT ${this.storeVerified.length}/${targets.length} verified [${this.storeVerified.join(', ')}]; ${ok ? (this.storeNoChanges ? 'NO CHANGES — NO WRITE SENT' : 'STORED (PARTIAL)') : this.storeFailureNoWrite ? 'ABORTED — NO WRITE SENT' : `STOPPED at Scene ${this.storeFailed}; inspect unverified destination; remaining scenes untouched`}`,
+			)
+			if (ok && !this.stopping)
+				this.storeTimer = setTimeout(() => {
+					this.resetStoreBatch()
+					this.storeSlot = undefined
+					this.storeDestination = 0
+					this.publishStorePhase('idle')
+					this.publishServiceMode()
+				}, 6000)
+		}
+	}
+
+	private copyConfirmSlot?: ServiceSlotId
+	getCopyConfirmSlot(): ServiceSlotId | undefined {
+		return this.copyConfirmSlot
+	}
+	private selectedCopySource = 0
+	private selectedCopyDestination = 0
+	private copyTargets: number[] = []
+	private batchVerified: number[] = []
+	private batchFailed = 0
+	private batchLocalProgress = 0
+	private batchActive = 0
+	getCopyTargets(): number[] {
+		return [...(this.copyTargets ?? [])]
+	}
+	getCopyBatchState(): { targets: number[]; verified: number[]; failed: number; active: number; localPercent: number } {
+		return {
+			targets: this.getCopyTargets(),
+			verified: [...(this.batchVerified ?? [])],
+			failed: this.batchFailed ?? 0,
+			active: this.batchActive ?? 0,
+			localPercent: this.batchLocalProgress ?? 0,
+		}
+	}
+	private toggleCopyTarget(scene: number): void {
+		if (!validServiceScene(scene) || scene === this.selectedCopySource) return
+		if (this.isSceneProtected(scene)) {
+			this.log('warn', `DEV167 Scene ${scene} protected; no write sent`)
+			return
+		}
+		const targets = this.getCopyTargets()
+		this.copyTargets = targets.includes(scene) ? targets.filter((d) => d !== scene) : [...targets, scene]
+		this.selectedCopyDestination = this.copyTargets.at(-1) ?? 0
+		this.clearServiceArm()
+		this.serviceMode = this.copyTargets.length ? 'copy_ready' : 'copy_destination'
+		this.armSelectionIdle()
+		this.publishSelection()
+		if (this.copyTargets.length) this.armServiceCopy()
+		this.log('info', `DEV160 selected destinations: ${this.copyTargets.join(', ') || 'none'}; no write sent`)
+	}
+	private serviceArmUntil = 0
+	private serviceArmTimer?: ReturnType<typeof setTimeout>
+	private serviceBatchStatus: 'idle' | 'running' | 'verified' | 'failed' = 'idle'
+	getServiceBatchStatus(): string {
+		return this.serviceBatchStatus
+	}
+	getSelectedCopyScene(role: 'source' | 'destination'): number {
+		return role === 'source' ? this.selectedCopySource : this.selectedCopyDestination
+	}
+	private publishSelection(): void {
+		this.setVariableValues({
+			gld_selected_copy_source: this.selectedCopySource ? String(this.selectedCopySource) : 'NOT SET',
+			gld_selected_copy_destination:
+				this.getCopyTargets().join(', ') ||
+				(this.selectedCopyDestination ? String(this.selectedCopyDestination) : 'NOT SET'),
+			gld_selected_copy_summary: `${this.selectedCopySource || '—'} → ${this.getCopyTargets().join(', ') || this.selectedCopyDestination || '—'}`,
+			gld_service_arm_status: 'safe',
+		})
+		this.checkFeedbacks('service_copy_source_selected', 'service_copy_destination_selected', 'service_copy_armed')
+		this.publishServiceMode()
+	}
+	getServiceScene(slot: ServiceSlotId): number {
+		const setting = this.config[`service_${slot}`]
+		const raw = String(setting ?? 0).trim()
+		if (!/^(?:0|[1-9][0-9]{0,2})$/.test(raw)) return 0
+		const value = Number(raw)
+		return validServiceScene(value) ? value : 0
+	}
+	recallServiceSlot(slot: ServiceSlotId): void {
+		const scene = this.getServiceScene(slot)
+		if (!scene) {
+			this.log('warn', `DEV93 ${slot}: recall blocked — assign its scene number in connection settings`)
+			return
+		}
+		this.recallScene(scene)
+	}
+	selectCopySlot(role: 'source' | 'destination', slot: ServiceSlotId): void {
+		const scene = this.getServiceScene(slot)
+		if (!scene) {
+			this.log('warn', `DEV93 selection blocked: ${slot} is unassigned`)
+			return
+		}
+		this.selectCopyNumber(role, scene)
+	}
+	selectCopyNumber(role: 'source' | 'destination', scene: number): void {
+		if (this.sceneWriteBusy || this.serviceMode === 'copy_failed' || this.serviceMode.startsWith('fade_')) {
+			this.log('warn', 'DEV93 selection blocked: copy in progress or failure pending acknowledgement')
+			return
+		}
+		if (!validServiceScene(scene)) {
+			this.log('warn', `DEV93 invalid scene number ${scene}; use 1–500`)
+			return
+		}
+		if (role === 'destination' && this.isSceneProtected(scene)) {
+			this.log('warn', `DEV167 Scene ${scene} protected; no write sent`)
+			return
+		}
+		if (role === 'source') {
+			this.selectedCopySource = scene
+			this.copyTargets = []
+			this.selectedCopyDestination = 0
+			if (this.serviceMode === 'copy_ready') this.serviceMode = 'copy_destination'
+		} else if (this.serviceMode === 'copy_destination' || this.serviceMode === 'copy_ready') {
+			this.toggleCopyTarget(scene)
+			return
+		} else this.selectedCopyDestination = scene
+		this.copyConfirmSlot = undefined
+		// Selection changes invalidate a previous overwrite authorization.
+		this.clearServiceArm()
+		this.armSelectionIdle()
+		this.publishSelection()
+		this.log('info', `DEV93 selected ${role.toUpperCase()}: Scene ${scene}; no mixer recall or write sent`)
+	}
+	armServiceCopy(): void {
+		if (this.sceneWriteBusy || this.stopping) {
+			this.log('warn', 'DEV93 cannot arm during a scene transfer')
+			return
+		}
+		if (this.serviceMode !== 'copy_ready') {
+			this.log('warn', 'DEV94 ARM BLOCKED: finish selecting source and destination')
+			return
+		}
+		const source = this.selectedCopySource,
+			dest = this.getCopyTargets().join(', ')
+		if (!source || !dest || this.getCopyTargets().includes(source)) {
+			this.log(
+				'warn',
+				`DEV93 ARM BLOCKED: select DIFFERENT source and destination first (${source || 'none'} → ${dest || 'none'})`,
+			)
+			return
+		}
+		this.clearSelectionIdle()
+		this.clearServiceArm()
+		this.serviceArmUntil = Date.now() + 20000
+		this.serviceArmTimer = setTimeout(() => {
+			this.log('info', 'DEV97 copy confirmation timed out after 20 seconds; returning to recall, no write sent')
+			this.cancelServiceWorkflow()
+		}, 20000)
+		this.setVariableValues({ gld_service_arm_status: `ARMED: ${source} → ${dest} (20s)` })
+		this.checkFeedbacks('service_copy_armed')
+		this.log(
+			'warn',
+			`DEV93 ARMED: press yellow COPY within 20 seconds to OVERWRITE Scene(s) ${dest} with stored Scene ${source}. Expires in 20 seconds.`,
+		)
+	}
+	private clearServiceArm(): void {
+		if (this.serviceArmTimer) clearTimeout(this.serviceArmTimer)
+		this.serviceArmTimer = undefined
+		this.serviceArmUntil = 0
+	}
+	cancelServiceCopy(): void {
+		this.clearServiceArm()
+		this.setVariableValues({ gld_service_arm_status: 'safe' })
+		this.checkFeedbacks('service_copy_armed')
+		this.log('info', 'DEV93 overwrite authorization canceled')
+	}
+	getServiceCopyArmed(): boolean {
+		return this.serviceArmUntil > Date.now()
+	}
+	async copySelectedScenes(_slot?: ServiceSlotId): Promise<void> {
+		this.log('warn', 'DEV160 use the yellow COPY button to confirm the selected batch; no write sent')
+	}
+	private async confirmCopyBatch(): Promise<void> {
+		if (this.sceneWriteBusy || this.stopping || this.serviceMode !== 'copy_ready') return
+		const source = this.selectedCopySource,
+			targets = this.getCopyTargets()
+		if (
+			!this.getServiceCopyArmed() ||
+			!validServiceScene(source) ||
+			!targets.length ||
+			targets.some((d) => !validServiceScene(d) || d === source || this.isSceneProtected(d)) ||
+			new Set(targets).size !== targets.length
+		) {
+			this.cancelServiceWorkflow()
+			return
+		}
+		if (!this.copyAllowed() || !this.getConnectedSocket()) {
+			this.log('warn', 'DEV160 Copy blocked: mixer offline or busy; no write sent')
+			this.setVariableValues({ gld_service_prompt: 'MIXER BUSY/OFFLINE — no write sent; retry or cancel' })
+			return
+		}
+		const host = this.config.host,
+			epoch = this.cacheEpoch,
+			config = this.config
+		const socket = this.getConnectedSocket()
+		const valid = () =>
+			!this.stopping &&
+			this.config === config &&
+			this.config.host === host &&
+			this.cacheEpoch === epoch &&
+			!!socket &&
+			this.getConnectedSocket() === socket &&
+			targets.every((d) => !this.isSceneProtected(d))
+		this.clearSelectionIdle()
+		this.cancelServiceCopy()
+		this.sceneWriteBusy = true
+		this.beginUndoWrite('copy')
+		let undoOk = false
+		this.copySource = source
+		this.copyDestination = targets[0]
+		this.batchVerified = []
+		this.batchFailed = 0
+		this.batchActive = targets[0]
+		this.batchLocalProgress = 0
+		try {
+			this.stopAllFaderHolds()
+			this.publishCopyStatus('running', `Copying ${source} → ${targets.join(', ')}`)
+			this.publishServiceMode()
+			this.log('warn', `DEV160 CONFIRMED batch ${source} → ${targets.join(', ')}; overwrite authorized`)
+			await this.waitForSceneNetwork(valid)
+			await protectedCopyBatch(
+				host,
+				source,
+				targets,
+				(m) => this.log('info', m),
+				(d, stage, p) => {
+					this.batchActive = d
+					this.copyDestination = d
+					this.batchLocalProgress = p
+					this.publishCopyProgress(stage, p)
+				},
+				valid,
+				(d, image, id) => this.backupBeforeWrite(host, d, image, id),
+				(d) => {
+					this.batchVerified.push(d)
+					this.productionStats().copyVerified++
+					this.publishServiceMode()
+				},
+			)
+			undoOk = true
+			this.publishCopyStatus('verified', `VERIFIED ${source} → ${targets.join(', ')}`)
+			this.serviceMode = 'recall'
+			this.log('info', `DEV160 BATCH VERIFIED ${targets.length}/${targets.length}: ${targets.join(', ')}`)
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error)
+			this.batchFailed = targets[this.batchVerified.length] ?? 0
+			this.copyFailureNoWrite = reason.startsWith('NO WRITE SENT:') && !this.batchVerified.length
+			this.reflectSceneProtection()
+			this.productionStats().writeFailures++
+			this.serviceMode = 'copy_failed'
+			this.publishCopyStatus(
+				'failed',
+				`Verified ${this.batchVerified.join(', ') || 'none'}; stopped at ${this.batchFailed || 'unknown'}; ${reason}`,
+			)
+			this.log(
+				'error',
+				`DEV160 BATCH STOPPED verified=[${this.batchVerified.join(',')}] failed=${this.batchFailed} untouched=[${targets.slice(this.batchVerified.length + 1).join(',')}] ${reason}`,
+			)
+		} finally {
+			this.sceneWriteBusy = false
+			this.finishUndoWrite(undoOk)
+			this.batchActive = 0
+			this.copyConfirmSlot = undefined
+			this.publishServiceMode()
+		}
+	}
+
+	// Dev75: only GLD-transmitted bank + program messages establish an observed
+	// scene. A locally sent recall is intentionally only REQUESTED.
+	private sceneTracker = new SceneTracker()
+	// DEV100: the GLD MIDI/TCP spec has no documented 'get last scene' query.
+	// Keep service UI independent from the seven-second MIDI echo watchdog.
+	// Report the latest mixer-originated recall, or the last recall command we sent
+	// through an active socket. The latter is NOT a mixer readback guarantee.
+	private lastSceneForButtons: number | undefined
+	getLastSceneForButtons(): number | undefined {
+		return this.lastSceneForButtons
+	}
+	private publishLastSceneForButtons(scene: number | undefined, origin: 'mixer' | 'sent' | 'unknown'): void {
+		this.lastSceneForButtons = scene
+		this.setVariableValues({
+			gld_scene_button_last: scene === undefined ? 'unknown' : String(scene),
+			gld_scene_button_source: origin,
+		})
+		this.checkFeedbacks(
+			'scene_active',
+			'scene_requested',
+			'scene_unverified',
+			'service_button_active',
+			'operation_progress',
+		)
+	}
+	private sceneRequestTimer?: ReturnType<typeof setTimeout>
+
+	getSceneState(): SceneSnapshot {
+		return this.sceneTracker.snapshot()
+	}
+
+	private publishSceneState(): void {
+		const scene = this.sceneTracker.snapshot()
+		this.setVariableValues({
+			gld_scene_current: scene.current === undefined ? 'unknown' : String(scene.current),
+			gld_scene_last_requested: scene.lastRequested === undefined ? 'none' : String(scene.lastRequested),
+			gld_scene_status: scene.status,
+			gld_scene_bank: scene.bank === undefined ? 'unknown' : String(scene.bank),
+		})
+		this.checkFeedbacks(
+			'scene_active',
+			'scene_requested',
+			'scene_unverified',
+			'service_button_active',
+			'operation_progress',
+		)
+	}
+
+	private clearSceneRequestTimer(): void {
+		if (this.sceneRequestTimer) clearTimeout(this.sceneRequestTimer)
+		this.sceneRequestTimer = undefined
+	}
+
+	private requestSceneTracking(scene: number): void {
+		this.clearSceneRequestTimer()
+		this.sceneTracker.request(scene)
+		this.publishSceneState()
+		this.sceneRequestTimer = setTimeout(() => {
+			this.sceneRequestTimer = undefined
+			if (!this.stopping && this.sceneTracker.expireRequest(scene)) {
+				this.log(
+					'info',
+					`DEV101 scene ${scene}: MIDI echo not received within 7s; last-sent scene indicator retained (not mixer-verified)`,
+				)
+				this.publishSceneState()
+			}
+		}, 7000)
+	}
+
+	private observeSceneProgram(program: number): void {
+		const pending = this.sceneTracker.snapshot()
+		this.clearSceneRequestTimer()
+		const scene = this.sceneTracker.observeProgram(program)
+		this.publishSceneState()
+		this.publishLastSceneForButtons(scene, scene === undefined ? 'unknown' : 'mixer')
+		if (scene === undefined) {
+			this.log(
+				'warn',
+				`DEV75 received Program Change ${program} without a known valid GLD bank/scene; scene remains UNKNOWN`,
+			)
+		} else if (pending.status === 'requested' && pending.lastRequested !== scene) {
+			this.log(
+				'warn',
+				`DEV75 GLD reported scene ${scene} while recall ${pending.lastRequested} was requested; showing mixer-observed scene`,
+			)
+		} else {
+			this.log(
+				'info',
+				`DEV75 mixer MIDI reported scene ${scene} (bank ${this.sceneTracker.snapshot().bank}, program ${program}); last observed recall, not a full mix-match verification`,
+			)
+		}
+	}
+
+	private muteStates = new Map<string, boolean>()
+	private muteMidiAt = new Map<string, number>()
+	private muteReadAt = new Map<string, number>()
+	private muteWriteAt = new Map<string, { at: number; desired: boolean }>()
+	// Dev74: every mute button operation owns its verification token, so rapid
+	// presses and stale asynchronous replies cannot corrupt the status cache.
+	private muteCommandTokens = new Map<string, number>()
+	private nextMuteCommandToken = 0
+	getMuteState(kind: 'input' | 'dca' | 'main' | 'sub', index: number): boolean | undefined {
+		const key = `${kind}:${index}`
+		const at = Math.max(this.muteMidiAt.get(key) ?? 0, this.ahnetLocked ? 0 : (this.muteReadAt.get(key) ?? 0))
+		return at > 0 && (Date.now() - at < OBSERVED_STATE_MS || (this.persistentLive() && this.muteReadAt.has(key)))
+			? this.muteStates.get(key)
+			: undefined
+	}
+	private updateMuteState(
+		kind: 'input' | 'dca' | 'main' | 'sub',
+		index: number,
+		muted: boolean,
+		source: 'MIDI' | 'AH-Net' = 'MIDI',
+	): void {
+		const key = `${kind}:${index}`
+		if (source === 'MIDI') {
+			if (this.pendingFields.delete(`${key}:mute`)) this.wakeReadScheduler()
+			this.muteMidiAt.set(key, Date.now())
+			this.muteReadAt.delete(key)
+			const pending = this.muteWriteAt.get(key)
+			if (pending) {
+				this.log('info', `DEV185 ${key} MIDI observed ${muted}; requested ${pending.desired}`)
+				this.muteWriteAt.delete(key)
+			}
+		}
+		if (this.muteStates.get(key) === muted) return
+		this.muteStates.set(key, muted)
+		this.setVariableValues({ [`${kind}_${index}_mute`]: muted ? 'muted' : 'unmuted' })
+		this.checkFeedbacks('mute_state', 'channel_display')
+		if (source === 'MIDI') this.reportMuteCoverage('MIDI feedback')
+	}
+	// Dev71: count verified read-only AH-Net state and live MIDI feedback.
+	private reportMuteCoverage(reason: string): void {
+		const inputs = Array.from({ length: 48 }, (_, i) => this.getMuteState('input', i + 1)).filter(
+			(v) => v !== undefined,
+		).length
+		const dcas = Array.from({ length: 16 }, (_, i) => this.getMuteState('dca', i + 1)).filter(
+			(v) => v !== undefined,
+		).length
+		const main = this.getMuteState('main', 1) !== undefined ? 1 : 0
+		const sub = this.getMuteState('sub', 1) !== undefined ? 1 : 0
+		const known = inputs + dcas + main + sub
+		this.setVariableValues({
+			gld_mutes_known: String(known),
+			gld_mute_sync_status:
+				known === 66 ? '66/66 AH-Net/MIDI confirmed' : `${known}/66 AH-Net/MIDI confirmed; remaining unknown`,
+		})
+		this.log(
+			reason === 'MIDI feedback' ? 'debug' : 'info',
+			`DEV71 MUTE COVERAGE (${reason}): inputs=${inputs}/48 DCA=${dcas}/16 Main=${main}/1 SUB=${sub}/1; ${66 - known} unknown. Mute states only count after validated AH-Net flag or incoming MIDI confirmation.`,
+		)
+	}
+	private invalidateOneMute(kind: 'input' | 'dca' | 'main' | 'sub', index: number): void {
+		const key = `${kind}:${index}`
+		this.muteStates.delete(key)
+		this.muteMidiAt.delete(key)
+		this.muteReadAt.delete(key)
+		this.setVariableValues({ [`${kind}_${index}_mute`]: 'unknown' })
+		this.checkFeedbacks('mute_state', 'channel_display')
+	}
+
+	// Dev74: never guess the current state from a cached snapshot or assume a
+	// MIDI write succeeded. For toggles, re-read this ONE flag before deciding
+	// which command to send. Then confirm the flag after the write. If a read
+	// fails or a mixer scene/reconnect intervenes, show grey rather than a
+	// misleading red/green indicator. No AH-Net parameter writes are sent.
+	async toggleMute(kind: 'input' | 'dca' | 'main' | 'sub', index: number): Promise<void> {
+		await this.commandMuteAndVerify(kind, index, undefined)
+	}
+
+	async setMuteAndVerify(kind: 'input' | 'dca' | 'main' | 'sub', index: number, muted: boolean): Promise<void> {
+		await this.commandMuteAndVerify(kind, index, muted)
+	}
+
+	private async commandMuteAndVerify(
+		kind: 'input' | 'dca' | 'main' | 'sub',
+		index: number,
+		explicitState?: boolean,
+	): Promise<void> {
+		if (
+			this.serviceMode !== 'recall' ||
+			this.stopping ||
+			!this.getConnectedSocket() ||
+			this.getMidiChannel() === undefined
+		)
+			return
+		if (
+			(kind === 'input' && (!Number.isInteger(index) || index < 1 || index > 48)) ||
+			(kind === 'dca' && (!Number.isInteger(index) || index < 1 || index > 16)) ||
+			((kind === 'main' || kind === 'sub') &&
+				(index !== 1 || !(kind === 'main' ? this.config.mainMixIndex : this.config.subMixIndex)))
+		)
+			return
+		const key = `${kind}:${index}`
+		if (this.muteCommandTokens.has(key)) return
+		if (
+			kind !== 'input' &&
+			this.getExtraStripNote(
+				kind === 'dca' ? 'dca' : 'mix',
+				kind === 'dca' ? index : kind === 'main' ? this.config.mainMixIndex! : this.config.subMixIndex!,
+			) === undefined
+		)
+			return
+		// A bounded observation in this connection/scene can authorize a toggle.
+		// Pending commanded mute values never authorize the inverse operation.
+		const current = this.getMuteState(kind, index)
+		if (explicitState === undefined && current === undefined) {
+			this.log(
+				'warn',
+				`DEV185 ${key} toggle blocked: no recent verified state; targeted read queued if enabled; press again after verification`,
+			)
+			this.requestField(kind, index, 'mute')
+			return
+		}
+		const desired = explicitState ?? !current
+		const token = ++this.nextMuteCommandToken,
+			epoch = this.cacheEpoch
+		this.muteCommandTokens.set(key, token)
+		this.invalidateOneMute(kind, index)
+		this.muteWriteAt.set(key, { at: Date.now(), desired })
+		this.reportMuteCoverage('command pending')
+		try {
+			if (kind === 'input') this.sendMute(index, desired)
+			else if (kind === 'dca') this.sendExtraMute('dca', index, desired)
+			else this.sendNamedOutputMute(kind, desired)
+			for (let i = 0; i < 25 && this.muteWriteAt.has(key) && !this.stopping && epoch === this.cacheEpoch; i++)
+				await new Promise<void>((r) => setTimeout(r, 20))
+			if (this.stopping || epoch !== this.cacheEpoch) return
+			if (this.muteWriteAt.has(key)) {
+				this.log(
+					'warn',
+					`DEV185 ${key} MIDI command sent without echo; targeted read queued if enabled; no write retry`,
+				)
+				this.requestField(kind, index, 'mute', this.muteWriteAt.get(key)!.at)
+			}
+		} finally {
+			if (this.muteCommandTokens.get(key) === token) this.muteCommandTokens.delete(key)
+			this.wakeReadScheduler()
+		}
+	}
+	private socket?: Socket
+	private reconnectTimer?: ReturnType<typeof setTimeout>
+	private reconnectFailures = 0
+	private stopping = false
+	private ahnetRunning = false
+	private activeFastSync?: ReturnType<typeof createFastSync>
+	private production = {
+		connectedAt: 0,
+		uptimeMs: 0,
+		connections: 0,
+		disconnects: 0,
+		recalls: 0,
+		syncFull: 0,
+		syncPartial: 0,
+		syncFailed: 0,
+		syncCancelled: 0,
+		syncMs: 0,
+		copyVerified: 0,
+		storeVerified: 0,
+		writeFailures: 0,
+		faderTimeouts: 0,
+		faderMismatches: 0,
+		faderReadbackVerified: 0,
+		faderMidiVerified: 0,
+		faderRecoveredAfterTimeout: 0,
+	}
+	private lastFullSyncAt = 0
+	private lastSummaryAt = 0
+	private lastHealthKey = ''
+	private lastHealthTitle = ''
+	private lastSyncCoverage = '—'
+	private productionStats() {
+		return (this.production ??= {
+			connectedAt: 0,
+			uptimeMs: 0,
+			connections: 0,
+			disconnects: 0,
+			recalls: 0,
+			syncFull: 0,
+			syncPartial: 0,
+			syncFailed: 0,
+			syncCancelled: 0,
+			syncMs: 0,
+			copyVerified: 0,
+			storeVerified: 0,
+			writeFailures: 0,
+			faderTimeouts: 0,
+			faderMismatches: 0,
+			faderReadbackVerified: 0,
+			faderMidiVerified: 0,
+			faderRecoveredAfterTimeout: 0,
+		})
+	}
+	isMixerOnline(): boolean {
+		const s = this.socket
+		return !!s && !this.stopping && s.writable && s.readable && !s.pending && !s.connecting && !s.destroyed
+	}
+	getMixerHealth(): { title: string; detail: string; color: number } {
+		if (!this.isMixerOnline()) return { title: 'GLD OFFLINE', detail: 'No MIDI link', color: 0x96333b }
+		if (!this.config?.protectedReadback) return { title: 'GLD MIDI ONLY', detail: 'AH-Net disabled', color: 0x79562c }
+		try {
+			if (pendingSceneWrite(this.config.host) && !this.sceneWriteBusy)
+				return { title: 'GLD CHECK SCENE', detail: 'Unverified scene write', color: 0x96333b }
+		} catch {
+			return { title: 'GLD CHECK SCENE', detail: 'Recovery record unreadable', color: 0x96333b }
+		}
+		if (this.ahnetLocked)
+			return this.syncLabel === 'RECOVERY WAIT'
+				? { title: 'GLD WAITING', detail: 'Idle connection recovery', color: 0x79562c }
+				: { title: 'GLD DEGRADED', detail: 'AH-Net paused', color: 0x79562c }
+		if (this.sceneWriteBusy || this.serviceMode === 'store_running')
+			return { title: 'GLD BUSY', detail: 'Scene write', color: 0x79562c }
+		if (
+			this.syncLabel?.startsWith('SYNC ') &&
+			!['SYNC FAILED', 'SYNC PAUSED', 'SYNC RETRY', 'SYNC DISABLED'].includes(this.syncLabel)
+		)
+			return { title: 'GLD SYNC', detail: this.syncLabel.replace('SYNC ', ''), color: 0x245e91 }
+		if (this.unverifiedTargets.size || this.stripPending().size || this.muteWriteAt.size)
+			return {
+				title: 'GLD CHECK',
+				detail:
+					this.expiredInputs.size || [...this.stripPending().values()].some((p) => p.expired)
+						? 'Unverified fader position'
+						: 'Command verification pending',
+				color: 0x79562c,
+			}
+		if (this.syncLabel === 'SYNCED' && this.lastFullSyncAt) {
+			const age = Math.max(0, Math.floor((Date.now() - this.lastFullSyncAt) / 1000))
+			// Last readback is not a continuous heartbeat or proof of scene identity.
+			if (this.persistentLive())
+				return { title: 'GLD READY', detail: `${this.lastSyncCoverage} · live heartbeat`, color: 0x247449 }
+			return {
+				title: age < 60 ? 'GLD SYNCED' : 'GLD LAST SYNC',
+				detail: `${this.lastSyncCoverage} · ${age < 60 ? age + 's' : Math.floor(age / 60) + 'm'}`,
+				color: age < 60 ? 0x247449 : 0x79562c,
+			}
+		}
+		return { title: 'GLD CONNECTED', detail: this.syncLabel ?? 'NOT SYNCED', color: 0x79562c }
+	}
+	private publishHealth(): void {
+		const h = this.getMixerHealth()
+		const key = JSON.stringify([h, this.lastSyncCoverage ?? '—'])
+		if (key === this.lastHealthKey) return
+		this.lastHealthKey = key
+		this.setVariableValues?.({
+			gld_health_status: h.title,
+			gld_health_detail: h.detail,
+			gld_last_sync_coverage: this.lastSyncCoverage ?? '—',
+		})
+		this.checkFeedbacks?.('mixer_health', 'mixer_offline', 'scene_undo_state', 'operation_progress')
+		if (h.title !== this.lastHealthTitle) {
+			this.lastHealthTitle = h.title
+			this.checkFeedbacks?.('operation_progress')
+		}
+	}
+	requestHealthRefresh(): void {
+		if (
+			!this.isMixerOnline() ||
+			!this.config.protectedReadback ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead ||
+			this.ahnetLocked
+		) {
+			this.log('warn', 'DEV166 health refresh unavailable: offline, disabled, or locked')
+			return
+		}
+		this.queueSceneRefresh(250)
+	}
+	logProductionSummary(reason = 'manual'): void {
+		const p = this.productionStats()
+		const uptimeMs = p.uptimeMs + (p.connectedAt ? Date.now() - p.connectedAt : 0)
+		this.log(
+			'info',
+			`DEV166 HEALTH ${reason} ${JSON.stringify({ ...p, connectedAt: undefined, uptimeMs, faderCurrentlyUnverified: (this.unverifiedTargets?.size ?? 0) + this.stripPending().size, meanFullSyncMs: p.syncFull ? Math.round(p.syncMs / p.syncFull) : null })}`,
+		)
+	}
+	// Only an established, truly idle peer FIN can be auto-recoverable.
+	// The transport marks it durably; legacy and other faults must remain manual.
+	private recoveryRunning = false
+	private autoRecoveryAttemptKey = ''
+	private nextAutoRecoveryCheck = 0
+	private readonly autoRecoveryStableMs = 60000
+	private autoRecoveryEnabled(): boolean {
+		return !!(
+			this.config?.protectedReadback &&
+			this.config.autoConnectReadback &&
+			this.config.enableExperimentalRead &&
+			this.config.confirmExperimentalRead
+		)
+	}
+	private idleRecoveryState(): ReturnType<typeof protectedState> | undefined {
+		if (!this.autoRecoveryEnabled()) return
+		try {
+			const host = this.config.host,
+				state = protectedState(host)
+			if (
+				recoverableIdleFault(state) &&
+				!pendingSceneWrite(host) &&
+				this.autoRecoveryAttemptKey !== host + ':' + state.idleRecoveryAt
+			)
+				return state
+		} catch {
+			/* unreadable recovery data is not eligible */
+		}
+		return
+	}
+	private protectedPauseLabel(): string {
+		return this.recoveryRunning || this.idleRecoveryState() ? 'RECOVERY WAIT' : 'AH-NET PAUSED'
+	}
+	private recoveryReady(): boolean {
+		return !!(
+			this.config?.protectedReadback &&
+			this.isMixerOnline() &&
+			!this.sceneWriteBusy &&
+			!this.ahnetRunning &&
+			!this.liveProbeBusy &&
+			!this.muteCommandTokens.size &&
+			this.serviceMode === 'recall'
+		)
+	}
+	private async maybeAutoRecover(): Promise<void> {
+		const now = Date.now()
+		if (!this.ahnetLocked || this.recoveryRunning || !this.recoveryReady() || now < this.nextAutoRecoveryCheck) return
+		this.nextAutoRecoveryCheck = now + 2000
+		const state = this.idleRecoveryState()
+		if (
+			!state ||
+			state.idleRecoveryAt === undefined ||
+			now - Math.max(state.idleRecoveryAt, this.productionStats().connectedAt) < this.autoRecoveryStableMs
+		)
+			return
+		const host = this.config.host
+		this.autoRecoveryAttemptKey = host + ':' + state.idleRecoveryAt
+		await this.performProtectedRecovery(state.fault!, state.idleRecoveryAt)
+	}
+	private async performProtectedRecovery(expected: string, automaticIdleAt?: number): Promise<void> {
+		if (this.recoveryRunning) return
+		this.recoveryRunning = true
+		const config = this.config,
+			host = config.host,
+			socket = this.socket
+		const valid = () =>
+			this.config === config && this.socket === socket && this.recoveryReady() && !pendingSceneWrite(host)
+		let cleared = false
+		try {
+			if (!valid()) throw new Error('Recovery invalidated or scene write pending')
+			await this.closePersistent()
+			if (!valid()) throw new Error('Recovery invalidated after transport close')
+			clearProtectedFault(host, expected, valid, automaticIdleAt)
+			cleared = true
+			this.openPersistentOwner(host)
+			this.ahnetLocked = false
+			if (automaticIdleAt === undefined) this.lastEstablishedLoss = 0
+			this.namesReadThisConnection = false
+			this.invalidateDerivedState()
+			this.publishSyncLabel('RECOVERY QUEUED')
+			this.log(
+				'warn',
+				`DEV197 ${automaticIdleAt === undefined ? 'explicit' : 'automatic idle FIN'} recovery: ${expected}; full cooldown retained, no automatic scene write or command replay`,
+			)
+			this.queueSceneRefresh(35000)
+			this.publishHealth()
+		} catch (e) {
+			// If re-opening failed after the durable clear, require inspection rather than repeatedly attempting an owner.
+			if (cleared && this.config === config) {
+				this.ahnetLocked = true
+				try {
+					suspendHost(host, 'DEV197 recovery setup failed: ' + String(e))
+				} catch {
+					/* preserve local block */
+				}
+			}
+			this.log('warn', 'DEV197 recovery blocked: ' + String(e))
+			if (this.config === config && this.isMixerOnline()) this.publishSyncLabel('AH-NET PAUSED')
+		} finally {
+			this.recoveryRunning = false
+			this.publishHealth()
+		}
+	}
+	async recoverProtection(confirmation: string): Promise<void> {
+		if (
+			confirmation.trim() !== 'RECOVER' ||
+			this.recoveryRunning ||
+			!this.recoveryReady() ||
+			Date.now() - this.productionStats().connectedAt < 60000
+		) {
+			this.log(
+				'warn',
+				'DEV188 recovery blocked: type RECOVER, ensure console stable and MIDI connected 60s, finish operations',
+			)
+			return
+		}
+		try {
+			const host = this.config.host,
+				state = protectedState(host)
+			if (pendingSceneWrite(host))
+				throw new Error('Unverified scene write; inspect saved scene and recovery record first')
+			if (!state.fault) {
+				this.log('info', 'DEV188 no persistent fault to clear')
+				return
+			}
+			if (state.fault.includes('write not independently verified'))
+				throw new Error('Scene write fault requires manual inspection')
+			await this.performProtectedRecovery(state.fault)
+		} catch (e) {
+			this.log('warn', 'DEV188 recovery blocked: ' + String(e))
+		}
+	}
+	private closeProductionConnection(reason: string): void {
+		const p = this.productionStats()
+		if (p.connectedAt) {
+			p.uptimeMs += Date.now() - p.connectedAt
+			p.connectedAt = 0
+			if (reason === 'disconnect') p.disconnects++
+			this.logProductionSummary(reason)
+		}
+	}
+	private syncLabel = 'NOT SYNCED'
+	getSyncLabel(): string {
+		return this.syncLabel
+	}
+	private publishSyncLabel(label: string): void {
+		this.syncLabel = label
+		this.setVariableValues({ gld_recall_sync_label: label })
+		this.checkFeedbacks('operation_progress')
+		this.publishHealth()
+	}
+	private ahnetAttempts = 0
+	private ahnetFailures = 0
+	private ahnetRetryAfter = 0
+	private readonly ahnetCooldownMs = 3000
+	private get fastSyncCooldownMs(): number {
+		return this.persistentLive() ? 0 : Math.max(1500, this.recallSettleMs())
+	}
+	private recallSettleMs(): number {
+		return normalizeRecallDelay(this.config?.recallSettleMs)
+	}
+	private dev53RetryTimer?: ReturnType<typeof setTimeout>
+	private sceneRefreshTimer?: ReturnType<typeof setTimeout>
+	private pendingResyncChannels = new Set<number>()
+	private refreshRequestEpoch = 0
+	private ahnetLastAttemptAt = 0
+	private ahnetLocked = false
+	// Observed with physical GLD input faders at -inf:
+	// CH37 0x1D00, CH40 0x2298, CH38 0x0000 / 0x26AA.
+	// This is an empirically bounded bottom band, NOT a documented
+	// manufacturer-wide protocol guarantee. Reject the unmeasured gap.
+	private isObservedBottomRaw(raw: number): boolean {
+		return raw >= 0 && raw <= 0x26aa
+	}
+
+	private ahnetRaw = new Map<number, number>()
+	// Read-only initialization cache: never authorizes relative MIDI writes.
+	private initializedFaders = new Map<number, { midi: number; readAt: number }>()
+	private cacheEpoch = 0
+	private snapshotGeneration = 0
+	private proactiveFaderTimer?: ReturnType<typeof setTimeout>
+	private expiredInputs = new Set<number>()
+	private clearProactiveFaderTimer(): void {
+		if (this.proactiveFaderTimer) clearTimeout(this.proactiveFaderTimer)
+		this.proactiveFaderTimer = undefined
+	}
+	private scheduleFaderVerification(): void {
+		/* timeout path queues only fields lacking MIDI feedback */
+	}
+	private pendingWriteAt = new Map<number, number>()
+	// A command target is diagnostic only until a NEW read-only snapshot verifies it.
+	private unverifiedTargets = new Map<number, { midi: number; sentAt: number; verificationQueued?: boolean }>()
+	private pendingWriteTraceCount = new Map<number, number>()
+	// Do not trust an unacknowledged outgoing MIDI write. After this timeout,
+	// allow a NEW read-only AH-Net snapshot, never a blind repeat of the write.
+	private readonly writeFeedbackTimeoutMs = 3000
+	private ahnetDecoded = new Map<number, number | undefined>()
+	private ahnetReadingTimes = new Map<number, number>()
+	private ahnetStaleTimer?: ReturnType<typeof setInterval>
+
+	// Current MIDI fader positions, 0–127.
+	private faderPositions = new Map<number, number>()
+	// Only incoming MIDI feedback can confirm a position for relative adjustments.
+	private confirmedFaders = new Set<number>()
+	// Locally commanded positions, used for consecutive relative actions.
+	// These are estimates, not mixer acknowledgements.
+	private commandedFaders = new Map<number, { midi: number; at: number }>()
+	private midiFeedbackAt = new Map<number, number>()
+
+	// Incoming MIDI parser state.
+	private midiBuffer: number[] = []
+	private midiStatus = 0
+	private nrpnChannel: number | undefined
+	private nrpnParameter: number | undefined
+	private inSysEx = false
+
+	constructor(internal: unknown) {
+		super(internal)
+	}
+
+	async init(config: ModuleConfig): Promise<void> {
+		this.stopping = false
+		this.reconnectFailures = 0
+		this.ahnetAttempts = 0
+		this.ahnetFailures = 0
+		this.ahnetRetryAfter = 0
+		this.ahnetLastAttemptAt = 0
+		this.ahnetLocked = false
+		this.ahnetRaw.clear()
+		this.initializedFaders.clear()
+		this.ahnetDecoded.clear()
+		this.ahnetReadingTimes.clear()
+
+		if (this.ahnetStaleTimer) {
+			clearInterval(this.ahnetStaleTimer)
+		}
+
+		this.ahnetStaleTimer = setInterval(() => this.maintainMixerState(), 1000)
+
+		this.clearServiceArm()
+		if (!this.sceneWriteBusy && this.serviceMode !== 'copy_failed') {
+			this.selectedCopySource = 0
+			this.selectedCopyDestination = 0
+			this.copyTargets = []
+		}
+		this.config = normalizeConfig(config)
+
+		this.updateActions()
+		this.updateFeedbacks()
+		this.updatePresets()
+		this.updateVariableDefinitions()
+		this.publishServiceLabels()
+		this.publishUndo()
+		void this.connect().catch((error: unknown) => this.log('error', `MIDI connection setup failed: ${String(error)}`))
+	}
+
+	private maintainMixerState(): void {
+		const now = Date.now()
+		for (const channel of [...this.pendingWriteAt.keys()]) this.expireUnconfirmedWrite(channel)
+		for (const key of this.stripPending().keys()) this.expireStripWrite(key)
+		let muteExpired = false
+		for (const [key] of this.muteStates) {
+			const [kind, index] = key.split(':')
+			if (this.getMuteState(kind as SyncKind, Number(index)) === undefined) {
+				this.invalidateOneMute(kind as SyncKind, Number(index))
+				muteExpired = true
+			}
+		}
+		if (muteExpired) this.reportMuteCoverage('observed state expired')
+		for (const [channel, snapshot] of this.initializedFaders)
+			if (!this.persistentLive() && now - snapshot.readAt >= OBSERVED_STATE_MS) {
+				this.initializedFaders.delete(channel)
+				this.relativeTargets.delete(channel)
+				this.syncedDb.delete(channel)
+				this.setVariableValues({
+					[`input_${channel}_sync_status`]: 'AH-Net snapshot expired; awaiting fresh position',
+					[`input_${channel}_live_db`]: 'unknown',
+					[`input_${channel}_midi_known`]: 'unknown',
+				})
+				this.updateFaderKnownCount()
+			}
+		for (const [channel, timestamp] of this.ahnetReadingTimes)
+			if (!this.persistentLive() && now - timestamp >= OBSERVED_STATE_MS) {
+				this.setVariableValues({
+					[`input_${channel}_status`]: 'stale',
+					[`input_${channel}_midi_preview`]: 'stale',
+					[`input_${channel}_midi_difference`]: 'unknown',
+				})
+				this.ahnetReadingTimes.delete(channel)
+			}
+		for (const [key, observation] of this.observedStripMidi)
+			if (observation.source === 'AH-Net' && !this.persistentLive() && now - observation.at >= OBSERVED_STATE_MS) {
+				this.observedStripMidi.delete(key)
+				this.confirmedDcaPositions.delete(key)
+			}
+		if (this.ahnetLocked) void this.maybeAutoRecover()
+		// Re-arm only existing queued work if a busy transition consumed its timer.
+		if (!this.sceneRefreshTimer && (this.pendingFull || this.pendingNames || this.pendingFields.size))
+			this.wakeReadScheduler()
+		this.publishHealth()
+		if (this.isMixerOnline() && now - this.lastSummaryAt >= 1800000) {
+			this.lastSummaryAt = now
+			this.logProductionSummary('periodic')
+		}
+	}
+
+	private updateFaderKnownCount(): void {
+		const now = Date.now()
+		let snapshotKnown = 0
+		for (const [channel, entry] of this.initializedFaders) {
+			if (
+				!this.confirmedFaders.has(channel) &&
+				!this.commandedFaders.has(channel) &&
+				(this.persistentLive() || now - entry.readAt < OBSERVED_STATE_MS)
+			)
+				snapshotKnown++
+		}
+		const midiKnown = this.confirmedFaders.size
+		const commandedKnown = [...this.commandedFaders.keys()].filter(
+			(channel) => !this.confirmedFaders.has(channel),
+		).length
+		const known = midiKnown + snapshotKnown
+		const syncState = this.ahnetLocked
+			? `partial (${known}/48); AH-Net recovery paused`
+			: known === 0 && commandedKnown === 0
+				? 'not synchronized'
+				: `${known}/48 verified (${midiKnown} MIDI, ${snapshotKnown} AH-Net); ${commandedKnown} commanded pending`
+
+		this.setVariableValues({
+			gld_faders_known: String(known),
+			gld_sync_state: syncState,
+		})
+	}
+
+	private invalidatePendingSceneSelection(): void {
+		if (this.sceneWriteBusy) return
+		if (['fade_select', 'fade_duration', 'fade_custom'].includes(this.serviceMode)) this.cancelFade()
+		if (this.serviceMode === 'store_select' || this.serviceMode === 'store_confirm') this.cancelStoreSelection()
+		else if (this.serviceMode?.startsWith('copy_') && this.serviceMode !== 'copy_failed') {
+			this.cancelServiceWorkflow()
+			this.selectedCopySource = 0
+			this.selectedCopyDestination = 0
+			this.publishSelection()
+		}
+	}
+
+	private resetMidiState(preserveIncomingMidiParser = false): void {
+		this.invalidatePendingSceneSelection()
+		// On GLD-originated Program Change, retain the incoming Bank Select and
+		// running MIDI status until the parsed scene has been recorded. Every
+		// disconnect, reconnect and locally requested recall starts a new epoch.
+		if (!preserveIncomingMidiParser) {
+			this.clearSceneRequestTimer()
+			// Never carry a potentially stale last-scene indication over a reconnect.
+			// A locally initiated recall will replace this immediately after transmission.
+			this.publishLastSceneForButtons(undefined, 'unknown')
+			this.sceneTracker.reset()
+			this.publishSceneState()
+		}
+		this.stopAllFaderHolds()
+		// A pre-recall AH-Net reading must never authorize a post-recall move.
+		this.ahnetRaw.clear()
+		this.ahnetDecoded.clear()
+		this.ahnetReadingTimes.clear()
+		this.cacheEpoch++
+		this.sceneReadSession?.close()
+		this.invalidateChannelNames()
+		if (this.activeFastSync) {
+			this.productionStats().syncCancelled++
+			this.activeFastSync.cancel()
+			this.activeFastSync = undefined
+			this.log('info', 'DEV139 obsolete read-only synchronization cancelled')
+		}
+		this.publishSyncLabel(
+			this.ahnetLocked ? this.protectedPauseLabel() : !this.config?.protectedReadback ? 'MIDI ONLY' : 'NOT SYNCED',
+		)
+		this.initializedFaders.clear()
+		this.syncedDb.clear()
+		this.relativeTargets.clear()
+		this.pendingResyncChannels.clear()
+		this.pendingFields.clear()
+		this.activeFields.clear()
+		this.pendingFull = false
+		this.pendingNames = false
+		this.readNotBefore = 0
+		this.clearProactiveFaderTimer()
+		this.expiredInputs?.clear()
+		this.pendingWriteAt.clear()
+		this.stripPending().clear()
+		this.lastFullSyncAt = 0
+		this.lastSyncCoverage = '—'
+		this.clearUndoArm()
+		this.publishUndo()
+		this.publishHealth()
+		this.unverifiedTargets.clear()
+		this.snapshotGeneration++
+		this.refreshRequestEpoch++
+		if (this.sceneRefreshTimer) {
+			clearTimeout(this.sceneRefreshTimer)
+			this.sceneRefreshTimer = undefined
+		}
+		this.faderPositions.clear()
+		// Dev52: invalidate non-input strip positions on every reset, including
+		// MIDI TCP reconnects. Otherwise Main/SUB could use pre-disconnect levels.
+		const invalidatedStripCount = this.observedStripMidi.size
+		this.observedStripMidi.clear()
+		this.confirmedDcaPositions.clear()
+		this.muteStates.clear()
+		this.muteMidiAt.clear()
+		this.muteReadAt.clear()
+		this.muteWriteAt.clear()
+		this.muteCommandTokens.clear()
+		this.setVariableValues({ gld_ahnet_state_16b4: 'unknown' })
+		const muteReset: Record<string, string> = {}
+		for (let i = 1; i <= 48; i++) muteReset[`input_${i}_mute`] = 'unknown'
+		for (let i = 1; i <= 16; i++) muteReset[`dca_${i}_mute`] = 'unknown'
+		muteReset['main_1_mute'] = 'unknown'
+		muteReset['sub_1_mute'] = 'unknown'
+		this.setVariableValues(muteReset)
+		this.checkFeedbacks('mute_state', 'channel_display')
+		this.reportMuteCoverage('reset')
+		if (this.dev53RetryTimer) {
+			clearTimeout(this.dev53RetryTimer)
+			this.dev53RetryTimer = undefined
+		}
+		this.log(
+			'info',
+			`DEV52 strip cache INVALIDATED on reset (${invalidatedStripCount} positions); Main/SUB require fresh AH-Net snapshot or incoming MIDI feedback`,
+		)
+		this.commandedFaders.clear()
+		this.confirmedFaders.clear()
+		this.midiFeedbackAt.clear()
+		this.updateFaderKnownCount()
+		this.setVariableValues({
+			gld_sync_state: 'not synchronized',
+		})
+		if (!preserveIncomingMidiParser) {
+			this.midiBuffer = []
+			this.midiStatus = 0
+			this.inSysEx = false
+		}
+		this.nrpnChannel = undefined
+		this.nrpnParameter = undefined
+
+		const updates: Record<string, string> = {}
+
+		for (let channel = 1; channel <= 48; channel++) {
+			updates[`input_${channel}_midi_known`] = 'unknown'
+			updates[`input_${channel}_live_db`] = 'unknown'
+			updates[`input_${channel}_midi_difference`] = 'unknown'
+			updates[`input_${channel}_sync_status`] = 'not synchronized'
+		}
+
+		this.setVariableValues(updates)
+		this.log('info', 'MIDI cache cleared: all input fader positions unknown')
+	}
+
+	private persistentOwner?: { host: string; engine: ReturnType<typeof attachPersistent> }
+	private persistentCloseJob: Promise<void> = Promise.resolve()
+	private storeWarmup?: AbortController
+	private persistentLive(): boolean {
+		return (
+			!!this.persistentOwner &&
+			this.persistentOwner.host === this.config?.host &&
+			persistentHealthy(this.config.host) &&
+			!this.ahnetLocked
+		)
+	}
+	private async closePersistent(): Promise<void> {
+		this.storeWarmup?.abort()
+		this.storeWarmup = undefined
+		const owner = this.persistentOwner
+		this.persistentOwner = undefined
+		if (owner) {
+			// Mark this as a deliberate close synchronously, before a peer FIN can
+			// be delivered for a board shutdown whose MIDI link closed first.
+			const old = this.persistentCloseJob
+			const closing = owner.engine.close().catch((e) => this.log('warn', 'DEV197 intentional close ' + String(e)))
+			this.persistentCloseJob = old
+				.then(async () => closing)
+				.then(async () => detachPersistent(owner.host, owner.engine))
+				.catch((e) => this.log('warn', 'DEV189 close ' + String(e)))
+		}
+		await this.persistentCloseJob
+	}
+	private openPersistentOwner(host: string): void {
+		if (!this.config.protectedReadback) return
+		const config = this.config
+		const syncFields = new Map(
+			syncPlan(
+				Array.from({ length: 48 }, (_, i) => i + 1),
+				!!config.enableMixMixerReadback,
+				config.mainMixIndex ?? 0,
+				config.subMixIndex ?? 0,
+			).map((f) => [`${f.name}:${f.parameter}`, f]),
+		)
+		const nameFields = new Set(channelNamePlan().flatMap((o) => o.fields.map((f) => `${o.name}:${f.parameter}`)))
+		const engine = attachPersistent(
+			host,
+			(m) => this.log(m.includes('VALUE NOT AVAILABLE') ? 'warn' : 'debug', m),
+			(reason) => {
+				if (this.persistentOwner?.engine !== engine) return
+				this.storeWarmup?.abort()
+				this.ahnetLocked = true
+				this.invalidateDerivedState()
+				this.publishSyncLabel(this.protectedPauseLabel())
+				this.log(
+					'warn',
+					'DEV197 persistent AH-Net fault: ' +
+						reason +
+						'; ' +
+						(this.syncLabel === 'RECOVERY WAIT'
+							? 'eligible idle FIN; wait for stable MIDI'
+							: 'manual recovery required') +
+						'; no automatic write retry',
+				)
+				this.publishHealth()
+			},
+			(name, p, value, at, changed) => {
+				if (
+					this.persistentOwner?.engine !== engine ||
+					this.config !== config ||
+					!this.isMixerOnline() ||
+					this.ahnetLocked
+				)
+					return
+				if (changed) this.noteStoreMovement('AH-Net ' + name + ' ' + p.toString(16))
+				// Do not re-authorize a pre-recall snapshot while the console is still settling.
+				if (this.pendingFull || this.readNotBefore > Date.now()) return
+				const f = syncFields.get(`${name}:${p}`)
+				if (f) {
+					this.applyVerifiedField(f, validSyncValue(f, value) ? value.readUIntBE(0, f.width) : undefined, at)
+					return
+				}
+				if (changed && this.namesReadThisConnection && config.autoChannelNames && nameFields.has(`${name}:${p}`)) {
+					this.pendingNames = true
+					this.wakeReadScheduler()
+				}
+			},
+			() =>
+				this.persistentOwner?.engine === engine &&
+				this.config === config &&
+				!this.stopping &&
+				!this.recoveryRunning &&
+				!this.sceneWriteBusy &&
+				!this.ahnetRunning &&
+				!this.liveProbeBusy &&
+				!this.muteCommandTokens.size &&
+				this.serviceMode === 'recall' &&
+				!pendingSceneWrite(host),
+		)
+		this.persistentOwner = { host, engine }
+	}
+	// Warm only the mapped Store fields, one bounded group at a time. This is a
+	// one-time subscription setup, not polling. Operator transactions run between groups.
+	private warmStoreState(): void {
+		if (this.storeWarmup || !this.persistentOwner || !this.config.enableServicePartialStore || !this.persistentLive())
+			return
+		const controller = new AbortController()
+		this.storeWarmup = controller
+		const config = this.config,
+			owner = this.persistentOwner
+		const valid = () =>
+			!controller.signal.aborted &&
+			!this.stopping &&
+			this.config === config &&
+			this.persistentOwner === owner &&
+			this.isMixerOnline() &&
+			!this.ahnetLocked
+		void (async () => {
+			try {
+				const plan = storeSnapshotObjects()
+				const start = Date.now()
+				this.log('info', 'DEV189 preparing mapped Store subscription image (once per connection)')
+				for (const o of plan)
+					for (let i = 0; i < o.fields.length; i += 32) {
+						while (
+							valid() &&
+							(this.sceneWriteBusy ||
+								this.ahnetRunning ||
+								this.liveProbeBusy ||
+								this.serviceMode !== 'recall' ||
+								this.pendingFull ||
+								this.pendingFields.size)
+						)
+							await new Promise((r) => setTimeout(r, 100))
+						if (!valid()) return
+						const reader = protectedReader(config.host, (m) => this.log('debug', m), MIXER_LIMITS, true)
+						try {
+							await reader.readMany([{ name: o.name, fields: o.fields.slice(i, i + 32) }], valid, () => {})
+						} finally {
+							reader.close()
+						}
+						await new Promise((r) => setTimeout(r, 0))
+					}
+				if (valid())
+					this.log(
+						'info',
+						`DEV189 mapped Store subscription setup complete; coverage=${persistentCoverage(config.host)} elapsedMs=${Date.now() - start}`,
+					)
+			} catch (e) {
+				if (valid()) this.log('warn', 'DEV189 Store preparation stopped: ' + String(e))
+			}
+		})()
+	}
+	private connectGeneration = 0
+	private lastEstablishedLoss = 0
+	private midiCloseJob: Promise<void> = Promise.resolve()
+	private async closeMidi(): Promise<void> {
+		const socket = this.socket
+		this.socket = undefined
+		if (socket) {
+			const previous = this.midiCloseJob
+			this.midiCloseJob = previous.then(async () => {
+				if (socket.destroyed) return
+				await new Promise<void>((resolve) => {
+					const done = () => {
+						clearTimeout(timer)
+						resolve()
+					}
+					socket.once('close', done)
+					const timer = setTimeout(() => socket.destroy(), 1500)
+					if (socket.connecting || !socket.writable) socket.destroy()
+					else socket.end()
+				})
+			})
+		}
+		await this.midiCloseJob
+	}
+	private async connect(): Promise<void> {
+		if (this.stopping) return
+		const generation = ++this.connectGeneration
+		if (this.reconnectTimer) {
+			clearTimeout(this.reconnectTimer)
+			this.reconnectTimer = undefined
+		}
+		this.closeProductionConnection('connection reset')
+		this.finishStoreWatch('connection reset')
+		this.stopAllFaderHolds()
+		this.resetMidiState()
+		this.namesReadThisConnection = false
+		if (this.verifiedCatalog?.host === this.config.host) {
+			this.publishChannelNames('CACHED — awaiting connection refresh')
+		} else {
+			this.namesPublished = false
+			this.publishChannelNames('NOT READ', channelNameValues())
+		}
+		await this.closePersistent()
+		await this.closeMidi()
+		if (this.stopping || generation !== this.connectGeneration) return
+		const host = this.config.host,
+			port = Number(this.config.port) || 51325
+		if (!net.isIPv4(host)) {
+			this.updateStatus(InstanceStatus.BadConfig, 'Enter the mixer IPv4 address')
+			this.setVariableValues({ gld_connection_state: 'not configured', gld_sync_state: 'not synchronized' })
+			return
+		}
+		try {
+			this.openPersistentOwner(host)
+		} catch (e) {
+			this.ahnetLocked = true
+			this.log('error', 'DEV189 persistent owner unavailable ' + String(e))
+		}
+		if (port === 51321) {
+			this.updateStatus(InstanceStatus.BadConfig, 'MIDI port must not be AH-Net 51321')
+			return
+		}
+		const socket = new net.Socket()
+		let established = false
+		let rxChunks = 0
+		let verificationChunks = 0
+		socket.setKeepAlive(true, 10000)
+		this.socket = socket
+		this.updateStatus(InstanceStatus.Connecting)
+		this.setVariableValues({ gld_connection_state: 'connecting', gld_sync_state: 'not synchronized' })
+		socket.setTimeout(5000)
+		socket.on('data', (data: Buffer) => {
+			if (this.socket !== socket || this.stopping) return
+			if (
+				rxChunks++ < 100 ||
+				((this.pendingWriteAt.size || this.stripPending().size || this.muteWriteAt.size) && verificationChunks++ < 200)
+			)
+				this.log('debug', `DEV185 MIDI RX bytes=${data.length} hex=${data.subarray(0, 128).toString('hex')}`)
+			this.observeStoreMidi(data)
+			this.handleIncomingMidi(data)
+		})
+		socket.on('connect', () => {
+			if (this.socket !== socket || this.stopping) return
+			established = true
+			socket.setTimeout(0)
+			this.reconnectFailures = 0
+			const stats = this.productionStats()
+			stats.connectedAt = Date.now()
+			stats.connections++
+			this.lastSummaryAt = Date.now()
+			try {
+				this.ahnetLocked =
+					(!!this.config.protectedReadback && !this.persistentOwner) ||
+					!!protectedState(host).fault ||
+					!!pendingSceneWrite(host)
+			} catch {
+				this.ahnetLocked = true
+			}
+			this.publishHealth()
+			this.updateStatus(InstanceStatus.Ok)
+			this.setVariableValues({ gld_connection_state: 'connected', gld_sync_state: 'not synchronized' })
+			this.log(
+				'info',
+				`DEV186 MIDI CONNECTED ${host}:${port}; local=${socket.localAddress}:${socket.localPort}; remote=${socket.remoteAddress}:${socket.remotePort}; AH-Net ${this.config.protectedReadback ? 'protected' : 'OFF'}`,
+			)
+			if (this.ahnetLocked) this.publishSyncLabel(this.protectedPauseLabel())
+			if (
+				this.config.protectedReadback &&
+				this.config.autoConnectReadback &&
+				this.config.enableExperimentalRead &&
+				this.config.confirmExperimentalRead
+			) {
+				this.log('info', 'DEV182 startup read queued after 15s')
+				this.queueSceneRefresh(15000)
+			} else if (this.config.autoChannelNames && this.canScheduleReads()) {
+				this.queueChannelNames()
+			}
+		})
+		socket.on('timeout', () => socket.destroy(new Error('GLD connection timed out')))
+		socket.on('error', (err) => this.log('warn', `DEV182 MIDI ERROR ${err.message}`))
+		socket.on('close', () => {
+			if (this.socket !== socket || this.stopping) return
+			const active = this.sceneWriteBusy || this.ahnetRunning || this.liveProbeBusy
+			const repeated = this.lastEstablishedLoss > 0 && Date.now() - this.lastEstablishedLoss < 300000
+			this.invalidateUndo()
+			this.closeProductionConnection('disconnect')
+			void this.closePersistent()
+			this.resetMidiState()
+			this.publishSyncLabel('OFFLINE')
+			this.setVariableValues({ gld_connection_state: 'disconnected', gld_sync_state: 'not synchronized' })
+			if (established) {
+				this.lastEstablishedLoss = Date.now()
+				if (active || repeated) {
+					this.ahnetLocked = true
+					try {
+						suspendHost(
+							host,
+							active
+								? 'unexpected established MIDI disconnect during active operation'
+								: 'repeated established MIDI disconnect',
+						)
+					} catch (e) {
+						this.log('warn', 'DEV188 persistent latch unavailable ' + String(e))
+					}
+					this.log(
+						'warn',
+						'DEV188 CIRCUIT_BREAKER: MIDI loss during operation or repeated loss; no automatic reconnect',
+					)
+					this.updateStatus(
+						InstanceStatus.ConnectionFailure,
+						'Automatic reconnect disabled: ' +
+							(active ? 'connection lost during an active operation' : 'repeated disconnects') +
+							'. Inspect the mixer and any pending scene writes, then disable and re-enable this connection. For a safe readback-only latch, use the ADMIN recovery action after 60 seconds of stable MIDI; pending scene writes require inspection.',
+					)
+					return
+				}
+				try {
+					const state = protectedState(host)
+					if (pendingSceneWrite(host) || (state.fault && !recoverableIdleFault(state))) {
+						this.log('warn', 'DEV188 reconnect blocked: existing protection or unverified scene')
+						this.updateStatus(
+							InstanceStatus.ConnectionFailure,
+							'Automatic reconnect disabled by scene/readback protection. Inspect the mixer and recovery records (see Help), then disable and re-enable this connection. For a safe readback-only latch, use the ADMIN recovery action after 60 seconds of stable MIDI; pending scene writes require inspection.',
+						)
+						return
+					}
+				} catch (e) {
+					this.log('warn', 'DEV188 reconnect blocked: ' + String(e))
+					this.updateStatus(
+						InstanceStatus.ConnectionFailure,
+						'Automatic reconnect disabled: recovery records could not be read. Inspect logs and recovery files before restarting the connection.',
+					)
+					return
+				}
+				this.log(
+					'warn',
+					'DEV188 idle MIDI disconnect: one cautious reconnect after 35 seconds; mixer cache invalidated',
+				)
+				this.updateStatus(InstanceStatus.ConnectionFailure, 'Mixer disconnected; retrying in 35 seconds.')
+				this.reconnectTimer = setTimeout(() => {
+					this.reconnectTimer = undefined
+					if (!this.stopping && this.socket === socket) void this.connect()
+				}, 35000)
+				return
+			}
+			// Refused/timed-out MIDI connections are not established-session faults.
+			// Cap the exponent as well as the delay, so indefinite retries cannot overflow.
+			const delay = Math.min(60000, 5000 * 2 ** this.reconnectFailures)
+			this.reconnectFailures = Math.min(4, this.reconnectFailures + 1)
+			this.updateStatus(
+				InstanceStatus.ConnectionFailure,
+				`Mixer unavailable; retrying in ${delay / 1000} seconds (up to 60 seconds between attempts).`,
+			)
+			this.log('info', `Initial MIDI connect retry in ${delay}ms`)
+			this.reconnectTimer = setTimeout(() => {
+				this.reconnectTimer = undefined
+				if (!this.stopping && this.socket === socket) void this.connect()
+			}, delay)
+		})
+		try {
+			socket.connect(port, host)
+		} catch (e) {
+			socket.destroy(e instanceof Error ? e : new Error(String(e)))
+		}
+	}
+
+	private getConnectedSocket(): Socket | undefined {
+		const socket = this.socket
+
+		if (!socket || !socket.writable || !socket.readable || socket.pending || socket.connecting || socket.destroyed) {
+			this.log('warn', 'GLD is not connected; command not sent')
+			return undefined
+		}
+
+		return socket
+	}
+
+	private getMidiChannel(): number | undefined {
+		const midiChannel = Number(this.config.midiChannel)
+
+		if (!Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16) {
+			this.log('error', 'MIDI channel must be between 1 and 16')
+			return undefined
+		}
+
+		return midiChannel
+	}
+
+	private validInput(channel: number): boolean {
+		if (!Number.isInteger(channel) || channel < 1 || channel > 48) {
+			this.log('error', 'Input channel must be between 1 and 48')
+			return false
+		}
+
+		return true
+	}
+
+	recallScene(scene: number): void {
+		// Never recall a destination with an unresolved upload, even after restart.
+		if (this.config.protectedSceneCopy || this.config.host) {
+			try {
+				if (pendingSceneWrite(this.config.host)?.destination === scene) {
+					this.log('error', 'DEV187 recall blocked: destination has unresolved scene write')
+					return
+				}
+			} catch (e) {
+				this.log('error', 'DEV187 recall blocked: unreadable scene recovery record ' + String(e))
+				return
+			}
+		}
+
+		if (
+			this.sceneWriteBusy ||
+			this.serviceMode === 'store_running' ||
+			this.serviceMode === 'store_failed' ||
+			this.serviceMode === 'copy_failed' ||
+			this.serviceMode.startsWith('fade_')
+		) {
+			this.log('warn', 'DEV139 recall blocked during scene write or unacknowledged Store failure')
+			return
+		}
+		if (!Number.isInteger(scene) || scene < 1 || scene > 500) {
+			this.log('error', 'Scene number must be between 1 and 500')
+			return
+		}
+
+		if (this.undoUntil) {
+			this.clearUndoArm()
+			this.publishUndo()
+		}
+		const socket = this.getConnectedSocket()
+		const midiChannel = this.getMidiChannel()
+
+		if (!socket || midiChannel === undefined) return
+
+		const bank = Math.floor((scene - 1) / 128)
+		const program = (scene - 1) % 128
+
+		const ccStatus = 0xb0 | (midiChannel - 1)
+		const pcStatus = 0xc0 | (midiChannel - 1)
+
+		const message = Buffer.from([ccStatus, 0x00, bank, pcStatus, program])
+
+		// Invalidate cached positions before sending the recall.
+		// Relative fader adjustments must not use pre-recall levels.
+		this.resetMidiState()
+		this.observedStripMidi.clear()
+		this.confirmedDcaPositions.clear()
+
+		// Mark pending before the write so a very fast incoming GLD response cannot
+		// be overwritten by a later local status update.
+		this.requestSceneTracking(scene)
+		try {
+			// A successful local write queues the scene recall. This makes the
+			// Stream Deck respond immediately even when the GLD sends no MIDI echo.
+			// Connection errors reset this indicator; it is deliberately not called
+			// 'confirmed' or used to validate a saved scene.
+			socket.write(message)
+			this.publishLastSceneForButtons(scene, 'sent')
+		} catch (error) {
+			this.log('error', `GLD scene ${scene} write rejected: ${error instanceof Error ? error.message : String(error)}`)
+			this.publishLastSceneForButtons(undefined, 'unknown')
+			return
+		}
+		// Do not depend on the console echoing Program Change back to Companion.
+		// The locally initiated recall must also schedule its own read-only refresh.
+		if (this.config.autoSceneReadback && this.config.enableExperimentalRead && this.config.confirmExperimentalRead) {
+			this.queueSceneRefresh(this.recallSettleMs())
+		} else if (!this.ahnetLocked && this.config.protectedReadback) {
+			this.publishSyncLabel('AUTO SYNC OFF')
+		}
+
+		this.productionStats().recalls++
+		this.log('info', `GLD scene ${scene} recall sent (bank ${bank}, program ${program}); fader cache cleared`)
+	}
+
+	sendMute(channel: number, mute: boolean): void {
+		if (this.serviceMode === 'store_running') return
+		if (!this.validInput(channel)) return
+
+		const socket = this.getConnectedSocket()
+		const midiChannel = this.getMidiChannel()
+
+		if (!socket || midiChannel === undefined) return
+
+		const status = 0x90 | (midiChannel - 1)
+		const note = 0x20 + channel - 1
+		const velocity = mute ? 0x7f : 0x3f
+
+		socket.write(Buffer.from([status, note, velocity, status, note, 0x00]))
+
+		this.log('info', `${mute ? 'Mute' : 'Unmute'} command sent for input ${channel}`)
+	}
+
+	// GLD MIDI/TCP protocol v1.4: FX send 00-07, FX return 08-0F, DCA 10-1F.
+	// These controls deliberately do not modify input-channel synchronization state.
+	private getExtraStripNote(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number): number | undefined {
+		const limit = kind === 'mix' ? 20 : kind === 'dca' ? 16 : 8
+		if (!Number.isInteger(index) || index < 1 || index > limit) {
+			this.log('error', `Invalid ${kind} number ${index}`)
+			return undefined
+		}
+		return (kind === 'mix' ? 0x60 : kind === 'dca' ? 0x10 : kind === 'fxReturn' ? 0x08 : 0x00) + index - 1
+	}
+
+	sendNamedOutputMute(output: 'main' | 'sub', mute: boolean): void {
+		const index = output === 'main' ? this.config.mainMixIndex : this.config.subMixIndex
+		if (!Number.isInteger(index) || !index || index < 1 || index > 20) {
+			this.log(
+				'warn',
+				`${output.toUpperCase()} output not mapped. Set a verified MIDI mix number in module configuration.`,
+			)
+			return
+		}
+		this.sendExtraMute('mix', index, mute)
+	}
+
+	sendNamedOutputFader(output: 'main' | 'sub', level: string): void {
+		const index = output === 'main' ? this.config.mainMixIndex : this.config.subMixIndex
+		if (!Number.isInteger(index) || !index || index < 1 || index > 20) {
+			this.log(
+				'warn',
+				`${output.toUpperCase()} output not mapped. Set a verified MIDI mix number in module configuration.`,
+			)
+			return
+		}
+		this.sendExtraFader('mix', index, level)
+	}
+
+	sendExtraMute(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number, mute: boolean): void {
+		if (this.serviceMode === 'store_running') return
+		const note = this.getExtraStripNote(kind, index)
+		const socket = this.getConnectedSocket()
+		const midiChannel = this.getMidiChannel()
+		if (note === undefined || !socket || midiChannel === undefined) return
+		const status = 0x90 | (midiChannel - 1)
+		socket.write(Buffer.from([status, note, mute ? 0x7f : 0x3f, status, note, 0x00]))
+		this.log('info', `${kind} ${index}: ${mute ? 'mute' : 'unmute'} sent (not feedback-confirmed)`)
+	}
+
+	sendExtraFader(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number, level: string): void {
+		if (this.serviceMode === 'store_running') return
+		const note = this.getExtraStripNote(kind, index)
+		const socket = this.getConnectedSocket()
+		const midiChannel = this.getMidiChannel()
+		if (note === undefined || !socket || midiChannel === undefined) return
+		const normalized = level.trim().toLowerCase()
+		const db = Number(normalized)
+		if (normalized !== '-inf' && (normalized === '' || !Number.isFinite(db) || db < -54 || db > 10)) {
+			this.log('error', 'Extra strip fader must be -54..+10 dB or -inf')
+			return
+		}
+		const value = normalized === '-inf' ? 0 : this.dbToMidi(db)
+		const status = 0xb0 | (midiChannel - 1)
+		socket.write(Buffer.from([status, 0x63, note, status, 0x62, 0x17, status, 0x06, value]))
+		const key = this.stripCacheKey(kind, index),
+			now = Date.now()
+		const prior = this.stripPending().get(key)
+		this.stripPending().set(key, { value, firstAt: prior && !prior.expired ? prior.firstAt : now, sentAt: now })
+		this.observedStripMidi.set(key, { value, at: now, source: 'commanded' })
+		this.scheduleFaderVerification()
+		this.log(
+			'info',
+			`${kind} ${index}: absolute fader ${normalized} requested (MIDI ${value}; target cached, not feedback-confirmed)`,
+		)
+	}
+
+	private stripCacheKey(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number): string {
+		return `${kind === 'dca' ? 'DCA' : kind === 'fxReturn' ? 'FX Return' : kind === 'fxSend' ? 'FX Send' : 'Mix'} ${index}`
+	}
+
+	// Relative adjustments use a recent observed MIDI position or a position
+	// established by an explicit absolute command. Never assume 0 dB on startup.
+	sendExtraRelative(kind: 'dca' | 'fxReturn' | 'fxSend' | 'mix', index: number, step: number): void {
+		if (this.getExtraStripNote(kind, index) === undefined || !Number.isFinite(step) || Math.abs(step) > 5 || step === 0)
+			return
+		if (kind === 'mix' && index === this.config.mainMixIndex) {
+			this.sendNamedOutputRelative('main', step)
+			return
+		}
+		if (kind === 'mix' && index === this.config.subMixIndex) {
+			this.sendNamedOutputRelative('sub', step)
+			return
+		}
+		const key = this.stripCacheKey(kind, index)
+		this.expireStripWrite(key)
+		const current = this.observedStripMidi.get(key)
+		if (kind === 'dca' && !this.confirmedDcaPositions.has(key)) {
+			this.log(
+				'warn',
+				`${key}: relative adjustment blocked: no confirmed MIDI/AH-Net position for this connection. Complete a read-only snapshot before using relative adjustment.`,
+			)
+			this.requestStripResync(key)
+			return
+		}
+		// DEV68: A DCA position explicitly confirmed by inbound MIDI remains
+		// valid for this connection/scene epoch. resetMidiState(), reconnect and
+		// Program Change all clear both the observation and confirmation caches.
+		// Expiring a stable DCA after 120 seconds incorrectly disables relative
+		// control during otherwise uninterrupted operation.
+		const expired =
+			current && !(current.source === 'AH-Net' && this.persistentLive()) && Date.now() - current.at > OBSERVED_STATE_MS
+		if (
+			!current ||
+			(current.source === 'AH-Net' && (this.ahnetLocked || expired)) ||
+			(current.source === 'commanded' && this.ahnetLocked) ||
+			(kind !== 'dca' && expired)
+		) {
+			this.log(
+				'warn',
+				`${key}: relative fader unavailable: no confirmed position for this connection/scene. Move the physical fader or use an absolute level first.`,
+			)
+			this.requestStripResync(key)
+			return
+		}
+		const db = current.value === 0 ? -54 : this.midiToDb(current.value)
+		const target = Math.max(-54, Math.min(10, db + step))
+		this.sendExtraFader(kind, index, String(target))
+	}
+
+	// Dev51: immediate Main/SUB control from a session-initialized position cache.
+	// AH-Net establishes the initial position; incoming MIDI NRPN feedback updates it.
+	// Do not create an AH-Net registration on each Stream Deck press. Cache is
+	// invalidated on disconnect and scene recall; unknown positions never move.
+	sendNamedOutputRelative(output: 'main' | 'sub', step: number): void {
+		const index = output === 'main' ? this.config.mainMixIndex : this.config.subMixIndex
+		if (
+			!Number.isInteger(index) ||
+			index === undefined ||
+			index < 1 ||
+			index > 20 ||
+			!Number.isFinite(step) ||
+			step === 0 ||
+			Math.abs(step) > 5
+		)
+			return
+		if (
+			!this.config.enableMixMixerReadback ||
+			(output === 'main' && index !== 11) ||
+			(output === 'sub' && index !== 6)
+		) {
+			this.log('warn', `DEV51 ${output.toUpperCase()} unavailable: Mix Mixer readback disabled or mapping unverified`)
+			return
+		}
+		if (!this.getConnectedSocket()) return
+		const key = this.stripCacheKey('mix', index)
+		this.expireStripWrite(key)
+		const current = this.observedStripMidi.get(key)
+		if (
+			!current ||
+			(current.source === 'AH-Net' &&
+				(this.ahnetLocked || (!this.persistentLive() && Date.now() - current.at >= OBSERVED_STATE_MS))) ||
+			(current.source === 'commanded' && this.ahnetLocked)
+		) {
+			this.log('warn', `DEV51 ${output.toUpperCase()} position UNKNOWN; run AH-Net snapshot before relative adjustment`)
+			this.requestStripResync(key)
+			return
+		}
+		// GLD MIDI feedback uses a 7-bit fader representation; this is an
+		// approximation of the initial AH-Net raw value, not sub-dB precision.
+		const db = current.value === 0 ? -54 : this.midiToDb(current.value)
+		const target = Math.max(-54, Math.min(10, db + step))
+		this.log(
+			'info',
+			`DEV51 ${output.toUpperCase()} immediate cache value=${current.value} db=${db.toFixed(2)} step=${step} target=${target.toFixed(2)}; no AH-Net registration`,
+		)
+		this.sendExtraFader('mix', index, String(target))
+	}
+
+	private dbToMidi(db: number): number {
+		return Math.max(0, Math.min(127, Math.round(((db + 54) / 64) * 127)))
+	}
+
+	private midiToDb(value: number): number {
+		return (value / 127) * 64 - 54
+	}
+
+	private writeFader(channel: number, value: number): void {
+		if (this.serviceMode === 'store_running') return
+		if (!this.validInput(channel)) return
+
+		if (!Number.isInteger(value) || value < 0 || value > 127) {
+			this.log('error', 'Invalid MIDI fader value')
+			return
+		}
+
+		const socket = this.getConnectedSocket()
+		const midiChannel = this.getMidiChannel()
+
+		if (!socket || midiChannel === undefined) return
+
+		const status = 0xb0 | (midiChannel - 1)
+		const midiInput = 0x20 + channel - 1
+
+		const message = Buffer.from([status, 0x63, midiInput, status, 0x62, 0x17, status, 0x06, value])
+
+		socket.write(message)
+
+		// Optimistic position tracking: the requested MIDI target is the next
+		// relative action's starting value. Incoming MIDI and subsequent AH-Net
+		// snapshots can correct it. Never treat this as an acknowledgement.
+		const sentAt = Date.now()
+		this.commandedFaders.set(channel, { midi: value, at: sentAt })
+		this.faderPositions.set(channel, value)
+		this.initializedFaders.delete(channel)
+		if (!this.pendingWriteAt.has(channel)) this.pendingWriteAt.set(channel, sentAt)
+		this.ahnetRaw.delete(channel)
+		this.ahnetReadingTimes.delete(channel)
+		this.ahnetDecoded.delete(channel)
+		this.unverifiedTargets.set(channel, { midi: value, sentAt })
+		this.scheduleFaderVerification()
+		this.pendingWriteTraceCount.delete(channel)
+		this.confirmedFaders.delete(channel)
+		this.updateFaderKnownCount()
+
+		this.setVariableValues({
+			[`input_${channel}_midi_known`]: String(value),
+			[`input_${channel}_live_db`]: value === 0 ? '-inf' : this.midiToDb(value).toFixed(1),
+			[`input_${channel}_midi_difference`]: 'unknown',
+			[`input_${channel}_sync_status`]: 'Commanded estimate (not mixer-confirmed)',
+		})
+
+		this.log('info', `Set input ${channel} fader to approximately ${this.midiToDb(value).toFixed(1)} dB`)
+	}
+
+	sendFader(channel: number, level: string): void {
+		if (!this.validInput(channel)) return
+
+		const normalized = level.trim().toLowerCase()
+
+		if (normalized === '-inf') {
+			this.relativeTargets.delete(channel)
+			this.syncedDb.delete(channel)
+			this.writeFader(channel, 0)
+			return
+		}
+
+		const db = Number(normalized)
+
+		if (normalized === '' || !Number.isFinite(db) || db < -54 || db > 10) {
+			this.log('error', 'Fader level must be between -54 and +10 dB, or -inf')
+			return
+		}
+
+		this.relativeTargets.delete(channel)
+		this.syncedDb.delete(channel)
+		this.writeFader(channel, this.dbToMidi(db))
+	}
+
+	// Passive, time-limited diagnostic. Does not transmit any MIDI or AH-Net writes.
+	// Passive feedback discovery for non-input strips. No fader commands or
+	// inferred MIDI-to-dB conversion are performed by this diagnostic.
+	private stripListenUntil = 0
+	private stripListenTimer?: ReturnType<typeof setTimeout>
+	private stripListenSeen = new Set<string>()
+	private pendingStripWrites = new Map<
+		string,
+		{ value: number; firstAt: number; sentAt: number; expired?: boolean; verificationQueued?: boolean }
+	>()
+	private stripPending() {
+		return (this.pendingStripWrites ??= new Map<
+			string,
+			{ value: number; firstAt: number; sentAt: number; expired?: boolean; verificationQueued?: boolean }
+		>())
+	}
+	private expireStripWrite(key: string): void {
+		const pending = this.stripPending().get(key)
+		if (!pending || pending.expired) return
+		const now = Date.now(),
+			hardExpired = now - pending.firstAt >= COMMAND_BUDGET_MS || this.ahnetLocked
+		if (!hardExpired && now - pending.sentAt < this.writeFeedbackTimeoutMs) return
+		if (!pending.verificationQueued) {
+			pending.verificationQueued = true
+			this.requestStripResync(key)
+			this.log('info', `DEV185 ${key}: no MIDI echo; targeted verification requested, no write replay`)
+		}
+		if (!hardExpired) return
+		pending.expired = true
+		this.observedStripMidi.delete(key)
+		this.confirmedDcaPositions.delete(key)
+		this.productionStats().faderTimeouts++
+		this.log('warn', `DEV185 ${key}: provisional command budget expired; relative position unknown`)
+	}
+	private acceptStripReadback(key: string, value: number, snapshotStartedAt: number): void {
+		const pending = this.stripPending().get(key)
+		if (pending && pending.sentAt >= snapshotStartedAt) return
+		if (pending) {
+			if (pending.expired) this.productionStats().faderRecoveredAfterTimeout++
+			if (Math.abs(pending.value - value) <= 1) this.productionStats().faderReadbackVerified++
+			if (Math.abs(pending.value - value) > 1) {
+				this.productionStats().faderMismatches++
+				this.log('warn', `DEV166 ${key}: requested ${pending.value}, read ${value}; reconciled to physical position`)
+			}
+			this.stripPending().delete(key)
+		}
+		this.observedStripMidi.set(key, { value, at: snapshotStartedAt, source: 'AH-Net' })
+		if (key.startsWith('DCA ')) this.confirmedDcaPositions.add(key)
+	}
+	private requestStripResync(key: string): void {
+		const pending = this.stripPending().get(key)
+		const index = Number(key.split(' ')[1])
+		if (key.startsWith('DCA ')) this.requestField('dca', index, 'level', pending?.sentAt)
+		else if (key === `Mix ${this.config.mainMixIndex}`) this.requestField('main', 1, 'level', pending?.sentAt)
+		else if (key === `Mix ${this.config.subMixIndex}`) this.requestField('sub', 1, 'level', pending?.sentAt)
+	}
+	private observedStripMidi = new Map<string, { value: number; at: number; source?: 'MIDI' | 'AH-Net' | 'commanded' }>()
+	// DCA relative commands require a verified AH-Net read or incoming MIDI position after every reset/scene.
+	private confirmedDcaPositions = new Set<string>()
+	startStripFeedbackInspection(): void {
+		if (!this.getConnectedSocket()) {
+			this.log('warn', 'STRIP FEEDBACK unavailable: MIDI connection is not active')
+			return
+		}
+		if (this.stripListenTimer) clearTimeout(this.stripListenTimer)
+		this.stripListenSeen.clear()
+		this.stripListenUntil = Date.now() + 30000
+		this.log(
+			'info',
+			'STRIP FEEDBACK START: 30-second passive monitor for DCA 1-16, FX sends/returns 1-8 and Mix 1-20. Move one physical fader at a time. No commands are sent.',
+		)
+		this.stripListenTimer = setTimeout(() => {
+			this.stripListenUntil = 0
+			this.stripListenTimer = undefined
+			this.log(
+				'info',
+				`STRIP FEEDBACK END: ${this.stripListenSeen.size} distinct strip addresses observed. These readings are NOT yet validated for relative control.`,
+			)
+		}, 30000)
+	}
+
+	private outputListenUntil = 0
+	private outputListenTimer?: ReturnType<typeof setTimeout>
+	private outputListenSeen = new Set<string>()
+	startOutputIdentification(): void {
+		if (!this.getConnectedSocket()) {
+			this.log('warn', 'Output identification unavailable: MIDI connection is not active')
+			return
+		}
+		if (this.outputListenTimer) clearTimeout(this.outputListenTimer)
+		this.outputListenSeen.clear()
+		this.outputListenUntil = Date.now() + 30000
+		this.log(
+			'info',
+			'OUTPUT IDENTIFICATION START: 30-second passive MIDI monitor. Move ONE output fader physically (Main or SUB), then review the log. No commands are sent.',
+		)
+		this.outputListenTimer = setTimeout(() => {
+			this.outputListenUntil = 0
+			this.outputListenTimer = undefined
+			this.log(
+				'info',
+				`OUTPUT IDENTIFICATION END: ${this.outputListenSeen.size} unique mix messages observed. No observation does NOT prove a mix address; check GLD MIDI transmit settings.`,
+			)
+		}, 30000)
+	}
+
+	private handleIncomingMidi(data: Buffer): void {
+		for (const byte of data) {
+			// MIDI real-time messages can appear anywhere.
+			if (byte >= 0xf8) continue
+
+			// Ignore SysEx payloads.
+			if (this.inSysEx) {
+				if (byte === 0xf7) {
+					this.inSysEx = false
+				}
+				continue
+			}
+
+			if (byte === 0xf0) {
+				this.inSysEx = true
+				this.midiStatus = 0
+				this.midiBuffer = []
+				this.nrpnChannel = undefined
+				this.nrpnParameter = undefined
+				continue
+			}
+
+			if (byte >= 0x80) {
+				if (byte >= 0xf0) {
+					this.midiStatus = 0
+					this.midiBuffer = []
+					continue
+				}
+
+				this.midiStatus = byte
+				this.midiBuffer = []
+				continue
+			}
+
+			if (!this.midiStatus) continue
+
+			this.midiBuffer.push(byte)
+
+			const messageType = this.midiStatus & 0xf0
+			const messageChannel = this.midiStatus & 0x0f
+
+			const expectedLength = messageType === 0xc0 || messageType === 0xd0 ? 1 : 2
+
+			if (this.midiBuffer.length < expectedLength) continue
+
+			const [controller, value] = this.midiBuffer
+			this.midiBuffer = []
+
+			if (messageChannel !== Number(this.config.midiChannel) - 1) {
+				continue
+			}
+
+			// The GLD transmits Bank Select + Program Change when recalling from
+			// its screen. A Program Change is an incoming observation, unlike an
+			// outgoing recall request. Preserve this parser's selected bank.
+			if (messageType === 0xc0) {
+				this.resetMidiState(true)
+				this.observeSceneProgram(controller)
+				this.log('info', `MIDI Program Change ${controller} received; fader/mute caches invalidated`)
+				if (this.sceneRefreshTimer) clearTimeout(this.sceneRefreshTimer)
+				if (
+					this.config.autoSceneReadback &&
+					this.config.enableExperimentalRead &&
+					this.config.confirmExperimentalRead
+				) {
+					this.log('info', `Scene readback queued (opt-in, read-only, ${this.recallSettleMs()}ms debounce)`)
+					this.queueSceneRefresh(this.recallSettleMs())
+				} else if (!this.ahnetLocked && this.config.protectedReadback) {
+					this.publishSyncLabel('AUTO SYNC OFF')
+				}
+				continue
+			}
+
+			if (messageType === 0x90 && value !== 0) {
+				// GLD MIDI mute notes: input 0x20..0x4f, DCA 0x10..0x1f, mixes 0x60..0x73.
+				// Note-on velocity 0x7f = mute, 0x3f = unmute; note-off is ignored.
+				if (value === 0x7f || value === 0x3f) {
+					const muted = value === 0x7f
+					if (
+						(controller >= 0x00 && controller <= 0x1f) ||
+						(controller >= 0x20 && controller <= 0x4f) ||
+						(controller >= 0x60 && controller <= 0x73)
+					) {
+						const known =
+							controller >= 0x20 && controller <= 0x4f
+								? this.getMuteState('input', controller - 0x20 + 1)
+								: controller >= 0x10 && controller <= 0x1f
+									? this.getMuteState('dca', controller - 0x10 + 1)
+									: controller >= 0x60 && controller - 0x60 + 1 === this.config.mainMixIndex
+										? this.getMuteState('main', 1)
+										: controller >= 0x60 && controller - 0x60 + 1 === this.config.subMixIndex
+											? this.getMuteState('sub', 1)
+											: undefined
+						if (known !== muted)
+							this.noteStoreMovement(
+								`MIDI mute address 0x${controller.toString(16)} cached=${known ?? 'unknown'} received=${muted}`,
+							)
+					}
+					if (controller >= 0x20 && controller <= 0x4f) this.updateMuteState('input', controller - 0x20 + 1, muted)
+					else if (controller >= 0x10 && controller <= 0x1f) this.updateMuteState('dca', controller - 0x10 + 1, muted)
+					else if (controller >= 0x60 && controller <= 0x73) {
+						const mix = controller - 0x60 + 1
+						if (mix === this.config.mainMixIndex) this.updateMuteState('main', 1, muted)
+						if (mix === this.config.subMixIndex) this.updateMuteState('sub', 1, muted)
+					}
+				}
+				continue
+			}
+			if (messageType !== 0xb0) {
+				continue
+			}
+
+			if (controller === 0x00) {
+				const validBank = this.sceneTracker.selectBank(value)
+				this.setVariableValues({ gld_scene_bank: validBank ? String(value) : 'unknown' })
+				if (!validBank)
+					this.log(
+						'warn',
+						`DEV75 GLD Bank Select ${value} unsupported; no scene will be marked observed until valid bank received`,
+					)
+			} else if (controller === 0x63) {
+				this.nrpnChannel = value
+				this.nrpnParameter = undefined
+			} else if (controller === 0x62) {
+				this.nrpnParameter = value
+			} else if (controller === 0x06 && this.nrpnParameter === 0x17 && this.nrpnChannel !== undefined) {
+				if (Date.now() < this.outputListenUntil && this.nrpnChannel >= 0x60 && this.nrpnChannel <= 0x73) {
+					const mix = this.nrpnChannel - 0x60 + 1
+					const key = `mix${mix}:value${value}`
+					if (!this.outputListenSeen.has(key)) {
+						this.outputListenSeen.add(key)
+						this.log(
+							'info',
+							`OUTPUT IDENTIFICATION: observed MIDI mix ${mix} (NRPN address 0x${this.nrpnChannel.toString(16).toUpperCase()}, value ${value}). Correlate with the ONE physical fader you moved; not automatically mapped.`,
+						)
+					}
+				}
+				// GLD MIDI fader NRPN address groups. Capture incoming positions only;
+				// never initialize a control position from an outgoing command.
+				const addr = this.nrpnChannel
+				let strip: string | undefined
+				if (addr >= 0x00 && addr <= 0x07) strip = `FX Send ${addr + 1}`
+				else if (addr >= 0x08 && addr <= 0x0f) strip = `FX Return ${addr - 0x08 + 1}`
+				else if (addr >= 0x10 && addr <= 0x1f) strip = `DCA ${addr - 0x10 + 1}`
+				else if (addr >= 0x60 && addr <= 0x73) strip = `Mix ${addr - 0x60 + 1}`
+				if (strip) {
+					if (this.observedStripMidi.get(strip)?.value !== value)
+						this.noteStoreMovement(
+							`${strip} fader cached=${this.observedStripMidi.get(strip)?.value ?? 'unknown'} received=${value}`,
+						)
+					const pending = this.stripPending().get(strip)
+					if (pending && pending.value !== value) {
+						this.productionStats().faderMismatches++
+						this.log(
+							'info',
+							`DEV166 ${strip}: MIDI observed ${value}, requested ${pending.value}; using observed position`,
+						)
+					}
+					if (pending) {
+						if (pending.expired) this.productionStats().faderRecoveredAfterTimeout++
+						if (pending.value === value) this.productionStats().faderMidiVerified++
+					}
+					this.stripPending().delete(strip)
+					const queuedStrip = strip.startsWith('DCA ')
+						? `dca:${Number(strip.slice(4))}:level`
+						: strip === `Mix ${this.config.mainMixIndex}`
+							? 'main:1:level'
+							: strip === `Mix ${this.config.subMixIndex}`
+								? 'sub:1:level'
+								: ''
+					if (this.pendingFields.delete(queuedStrip)) this.wakeReadScheduler()
+					this.observedStripMidi.set(strip, { value, at: Date.now(), source: 'MIDI' })
+					if (strip.startsWith('DCA ')) this.confirmedDcaPositions.add(strip)
+					if (Date.now() < this.stripListenUntil && !this.stripListenSeen.has(strip)) {
+						this.stripListenSeen.add(strip)
+						this.log(
+							'info',
+							`STRIP FEEDBACK: ${strip}, NRPN address 0x${addr.toString(16).toUpperCase().padStart(2, '0')}, first observed MIDI value ${value}. Physical movement must be correlated by the operator.`,
+						)
+					}
+				}
+				const input = this.nrpnChannel - 0x20 + 1
+
+				if (input >= 1 && input <= 48) {
+					if (this.faderPositions.get(input) !== value)
+						this.noteStoreMovement(
+							`CH${input} fader cached=${this.faderPositions.get(input) ?? 'unknown'} received=${value}`,
+						)
+					this.faderPositions.set(input, value)
+					this.commandedFaders.delete(input)
+					this.initializedFaders.delete(input)
+					const pending = this.unverifiedTargets.get(input)
+					if (pending && pending.midi !== value) {
+						this.productionStats().faderMismatches++
+						this.log(
+							'info',
+							`DEV166 CH${input}: MIDI observed ${value}, requested ${pending.midi}; using observed position`,
+						)
+					}
+					if (this.pendingWriteAt.has(input)) {
+						this.log('info', `CH${input} WRITE CONFIRMED by incoming MIDI NRPN: value ${value}`)
+					}
+					this.pendingWriteAt.delete(input)
+					if (pending) {
+						if (this.expiredInputs?.delete(input)) this.productionStats().faderRecoveredAfterTimeout++
+						if (pending.midi === value) this.productionStats().faderMidiVerified++
+					}
+					this.unverifiedTargets.delete(input)
+					if (this.pendingFields.delete(`input:${input}:level`)) this.wakeReadScheduler()
+					this.pendingWriteTraceCount.delete(input)
+					this.relativeTargets.delete(input)
+					this.syncedDb.set(input, value === 0 ? -Infinity : this.midiToDb(value))
+					this.confirmedFaders.add(input)
+					this.midiFeedbackAt.set(input, Date.now())
+					this.updateFaderKnownCount()
+
+					const preview = this.ahnetDecoded.get(input)
+					const timestamp = this.ahnetReadingTimes.get(input)
+
+					const freshPreview =
+						timestamp !== undefined &&
+						Date.now() - timestamp < OBSERVED_STATE_MS &&
+						preview !== undefined &&
+						Number.isFinite(preview) &&
+						preview >= -10 &&
+						preview <= 5
+
+					this.setVariableValues({
+						[`input_${input}_midi_known`]: String(value),
+						[`input_${input}_live_db`]: value === 0 ? '-inf' : this.midiToDb(value).toFixed(1),
+						[`input_${input}_midi_difference`]: freshPreview ? String(value - this.dbToMidi(preview)) : 'unknown',
+						[`input_${input}_sync_status`]: 'MIDI feedback received',
+					})
+
+					this.log('debug', `Input ${input} fader received: ${this.midiToDb(value).toFixed(1)} dB`)
+				}
+			}
+		}
+	}
+
+	// Hold controls: a tap makes one adjustment; holding repeats at a
+	// deliberately conservative cadence. A release, disconnect, or 10s safety
+	// timeout stops motion. Never depend on an indefinitely delivered key-up.
+	private holdTimers = new Map<
+		string,
+		{ interval: ReturnType<typeof setInterval>; timeout: ReturnType<typeof setTimeout> }
+	>()
+	startFaderHold(channel: number, step: number): void {
+		if (this.serviceMode === 'store_running') return
+		if (!this.validInput(channel) || !Number.isFinite(step) || ![0.5, 1].includes(Math.abs(step))) return
+		const key = `${channel}:${Math.sign(step)}`
+		this.stopFaderHold(channel, 1)
+		this.stopFaderHold(channel, -1)
+		if (!this.adjustFader(channel, step)) return
+		const timeout = setTimeout(() => this.stopFaderHold(channel, Math.sign(step)), 10000)
+		const interval = setInterval(() => {
+			if (this.stopping || !this.socket || this.socket.destroyed) {
+				this.stopFaderHold(channel, Math.sign(step))
+				return
+			}
+			if (!this.adjustFader(channel, step)) this.stopFaderHold(channel, Math.sign(step))
+		}, 350)
+		this.holdTimers.set(key, { interval, timeout })
+	}
+	stopFaderHold(channel: number, direction: number): void {
+		const key = `${channel}:${Math.sign(direction)}`
+		const active = this.holdTimers.get(key)
+		if (!active) return
+		clearInterval(active.interval)
+		clearTimeout(active.timeout)
+		this.holdTimers.delete(key)
+	}
+	stopAllFaderHolds(): void {
+		for (const active of this.holdTimers.values()) {
+			clearInterval(active.interval)
+			clearTimeout(active.timeout)
+		}
+		this.holdTimers.clear()
+	}
+
+	private relativeTargets = new Map<number, { db: number; midi: number }>()
+	private syncedDb = new Map<number, number>()
+
+	adjustFader(channel: number, changeDb: number): boolean {
+		if (this.serviceMode === 'store_running') return false
+		if (!this.validInput(channel)) return false
+
+		if (!Number.isFinite(changeDb) || changeDb === 0 || Math.abs(changeDb) > 10) {
+			this.log('error', 'Invalid fader adjustment')
+			return false
+		}
+
+		if (!this.isMixerOnline()) return false
+		this.expireUnconfirmedWrite(channel)
+		// Prefer fresh mixer MIDI feedback, then our own last commanded target,
+		// then the initial calibrated AH-Net snapshot. This allows repeated
+		// Raise/Lower presses without an AH-Net read after every MIDI command.
+		const midiConfirmed = this.confirmedFaders.has(channel)
+		const midiValue = midiConfirmed ? this.faderPositions.get(channel) : undefined
+		const commanded = this.ahnetLocked ? undefined : this.commandedFaders.get(channel)
+		const snapshot = this.initializedFaders.get(channel)
+		const snapshotValid =
+			this.config.enableSnapshotRelative &&
+			this.config.enableExperimentalRead &&
+			this.config.confirmExperimentalRead &&
+			!this.ahnetLocked &&
+			snapshot !== undefined &&
+			(this.persistentLive() || Date.now() - snapshot.readAt < OBSERVED_STATE_MS)
+		// Use the same observed bottom-band classification as snapshot initialization.
+		// The AH-Net read must be fresh and no MIDI write may be pending.
+		const bottomAt = this.ahnetReadingTimes.get(channel)
+		const verifiedBottom =
+			this.config.enableSnapshotRelative &&
+			this.config.enableExperimentalRead &&
+			this.config.confirmExperimentalRead &&
+			!this.ahnetLocked &&
+			!this.unverifiedTargets.has(channel) &&
+			bottomAt !== undefined &&
+			(this.persistentLive() || Date.now() - bottomAt < OBSERVED_STATE_MS) &&
+			this.ahnetRaw.get(channel) !== undefined &&
+			this.isObservedBottomRaw(this.ahnetRaw.get(channel)!) &&
+			!this.pendingWriteAt.has(channel)
+		const currentValue =
+			midiValue ?? commanded?.midi ?? (snapshotValid ? snapshot.midi : undefined) ?? (verifiedBottom ? 0 : undefined)
+		if (currentValue === undefined) {
+			this.expireUnconfirmedWrite(channel)
+			this.log('warn', `Input ${channel} position not safely known. No command sent.`)
+			this.requestUnknownFaderResync(channel)
+			return false
+		}
+		if (!midiConfirmed)
+			this.log(
+				'info',
+				`Input ${channel}: relative adjustment based on ${commanded ? 'last commanded position' : verifiedBottom ? 'fresh AH-Net bottom-of-travel readback' : 'calibrated AH-Net snapshot'}`,
+			)
+
+		if (currentValue === 0) {
+			// MIDI 0 is the existing module's -inf/off position. Raise begins at
+			// the first nonzero MIDI step; Lower remains at bottom without a write.
+			if (changeDb < 0) return true
+			this.relativeTargets.set(channel, { db: this.midiToDb(1), midi: 1 })
+			this.writeFader(channel, 1)
+			return true
+		}
+
+		// A single per-channel dB target: initialized from AH-Net on sync,
+		// advanced by requested increments after each write, reset by the next
+		// scene recall/sync. Do not reverse-convert the rounded 7-bit MIDI value
+		// on every press (which loses the requested fractional dB).
+		const previous = this.relativeTargets.get(channel)
+		const startingDb = previous?.db ?? this.syncedDb.get(channel) ?? this.midiToDb(currentValue)
+		const targetDb = Math.max(-54, Math.min(10, startingDb + changeDb))
+		const targetMidi = this.dbToMidi(targetDb)
+		this.relativeTargets.set(channel, { db: targetDb, midi: targetMidi })
+		if (targetMidi === currentValue) {
+			this.log(
+				'info',
+				`CH${channel}: ${changeDb} dB requested; target ${targetDb.toFixed(2)} dB is still MIDI ${targetMidi} (7-bit resolution). Next press accumulates.`,
+			)
+			return true
+		}
+		this.log(
+			'debug',
+			`CH${channel} relative: start=${startingDb.toFixed(2)} requested=${changeDb} target=${targetDb.toFixed(2)} midi=${targetMidi}`,
+		)
+		this.writeFader(channel, targetMidi)
+		return true
+	}
+
+	private expireUnconfirmedWrite(channel: number): void {
+		const writeAt = this.pendingWriteAt.get(channel),
+			pending = this.unverifiedTargets.get(channel)
+		if (writeAt === undefined || !pending) return
+		const now = Date.now(),
+			hardExpired = now - writeAt >= COMMAND_BUDGET_MS || this.ahnetLocked
+		if (!hardExpired && now - pending.sentAt < this.writeFeedbackTimeoutMs) return
+		if (!pending.verificationQueued) {
+			pending.verificationQueued = true
+			this.requestField('input', channel, 'level', pending.sentAt)
+			this.log('info', `DEV185 CH${channel}: no MIDI echo; targeted verification requested, no write replay`)
+		}
+		if (!hardExpired) return
+
+		this.pendingWriteAt.delete(channel)
+		this.commandedFaders.delete(channel)
+		this.relativeTargets.delete(channel)
+		this.syncedDb.delete(channel)
+		this.ahnetRaw.delete(channel)
+		this.ahnetDecoded.delete(channel)
+		this.ahnetReadingTimes.delete(channel)
+		this.stopFaderHold(channel, 1)
+		this.stopFaderHold(channel, -1)
+		this.productionStats().faderTimeouts++
+		;(this.expiredInputs ??= new Set()).add(channel)
+		this.pendingWriteTraceCount.delete(channel)
+		this.faderPositions.delete(channel)
+		this.confirmedFaders.delete(channel)
+		this.initializedFaders.delete(channel)
+		this.midiFeedbackAt.delete(channel)
+		this.updateFaderKnownCount()
+		this.setVariableValues({
+			[`input_${channel}_midi_known`]: 'unknown',
+			[`input_${channel}_live_db`]: 'unknown',
+			[`input_${channel}_sync_status`]: 'provisional command budget expired; read-only resync required',
+		})
+		this.log('warn', `DEV185 CH${channel}: provisional command budget expired; position UNKNOWN. No write replay.`)
+	}
+
+	// A missing position queues one bounded read-only refresh, never the blocked write.
+	// Operator must press Raise/Lower again after resynchronization completes.
+	private requestUnknownFaderResync(channel: number): void {
+		if (
+			!(this.config.enableSnapshotRelative || this.config.enableReadOnlyCacheInit) ||
+			!this.config.enableExperimentalRead ||
+			!this.config.confirmExperimentalRead
+		)
+			return
+		if (this.stopping || !this.socket || this.socket.destroyed || !this.socket.writable) return
+		if (this.ahnetLocked) {
+			this.log('warn', `CH${channel} resync unavailable: AH-Net recovery paused. No command sent.`)
+			return
+		}
+		this.expireUnconfirmedWrite(channel)
+		if (this.pendingWriteAt.has(channel)) {
+			this.log('warn', `CH${channel} resync blocked: fader write awaits MIDI feedback. No command sent.`)
+			return
+		}
+		this.requestField('input', channel, 'level', this.unverifiedTargets.get(channel)?.sentAt)
+	}
+
+	// Stage a recent AH-Net snapshot into the *unconfirmed* MIDI preview cache.
+	// This does not enable relative fader commands, transmit MIDI, or assert that
+	// the full GLD fader range has been calibrated.
+	syncAll48PreviewCache(): void {
+		if (!this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
+			this.log('warn', '48-channel cache sync rejected: experimental AH-Net not enabled')
+			return
+		}
+		if (this.ahnetRunning) {
+			this.log('warn', '48-channel cache sync rejected: AH-Net read still running')
+			return
+		}
+		const now = Date.now()
+		let staged = 0
+		let unverified = 0
+		let stale = 0
+		let alreadyKnown = 0
+		const updates: Record<string, string> = {}
+		for (let channel = 1; channel <= 48; channel++) {
+			const time = this.ahnetReadingTimes.get(channel)
+			if (time === undefined || now - time >= 60000) {
+				stale++
+				continue
+			}
+			const raw = this.ahnetRaw.get(channel)
+			const db = this.ahnetDecoded.get(channel)
+			// Finite AH-Net values use the same provisional 256-counts/dB scale
+			// as the existing decoder. Keep zero separate as bottom-of-travel.
+			if (
+				raw === undefined ||
+				(!this.isObservedBottomRaw(raw) && (raw < 0x4a00 || raw > 0x8a00)) ||
+				db === undefined ||
+				(db !== Number.NEGATIVE_INFINITY && !Number.isFinite(db))
+			) {
+				unverified++
+				continue
+			}
+			if (this.confirmedFaders.has(channel) || this.faderPositions.has(channel)) {
+				alreadyKnown++
+				continue
+			}
+			const midi = db === Number.NEGATIVE_INFINITY ? 0 : this.dbToMidi(db)
+			this.faderPositions.set(channel, midi)
+			updates[`input_${channel}_midi_known`] = String(midi)
+			updates[`input_${channel}_live_db`] = midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1)
+			updates[`input_${channel}_midi_difference`] = 'estimated'
+			updates[`input_${channel}_sync_status`] = 'AH-Net preview only (NOT MIDI confirmed; relative disabled)'
+			staged++
+		}
+		if (Object.keys(updates).length) this.setVariableValues(updates)
+		this.updateFaderKnownCount()
+		this.log(
+			'info',
+			`48-channel preview cache: ${staged} staged, ${unverified} unverified range, ${stale} stale/missing, ${alreadyKnown} already known. NO MIDI SENT. Relative controls remain disabled for AH-Net-only channels.`,
+		)
+	}
+
+	// One supervised read followed immediately by cache-only staging.
+	// A partial/failed read must never stage stale values from an earlier attempt.
+	async readAndStage48Preview(): Promise<void> {
+		const startedAt = Date.now()
+		const previousAttempts = this.ahnetAttempts
+		await this.readExperimentalSnapshot()
+		const allFresh = Array.from({ length: 48 }, (_, index) => index + 1).every(
+			(channel) => (this.ahnetReadingTimes.get(channel) ?? -1) >= startedAt,
+		)
+		if (this.ahnetAttempts !== previousAttempts + 1 || this.ahnetLocked || !allFresh) {
+			this.log('warn', '48-channel read-and-stage aborted: no complete fresh snapshot. NO MIDI SENT.')
+			return
+		}
+		this.syncAll48PreviewCache()
+	}
+
+	syncChannel38MidiCache(): void {
+		const channel = 38
+
+		if (!this.config.enableExperimentalRead) {
+			this.log('warn', 'CH38 sync rejected: experimental AH-Net disabled')
+			return
+		}
+
+		const timestamp = this.ahnetReadingTimes.get(channel)
+		const db = this.ahnetDecoded.get(channel)
+
+		if (
+			timestamp === undefined ||
+			Date.now() - timestamp >= 60000 ||
+			db === undefined ||
+			!Number.isFinite(db) ||
+			db < -10 ||
+			db > 5
+		) {
+			this.log('warn', 'CH38 sync rejected: no fresh calibrated AH-Net reading')
+			return
+		}
+
+		if (this.confirmedFaders.has(channel) || this.faderPositions.has(channel)) {
+			this.log('warn', 'CH38 sync rejected: MIDI position already known')
+			return
+		}
+
+		const midi = this.dbToMidi(db)
+
+		this.faderPositions.set(channel, midi)
+		this.updateFaderKnownCount()
+
+		this.setVariableValues({
+			input_38_midi_known: String(midi),
+			input_38_live_db: midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1),
+			input_38_midi_difference: '0',
+			input_38_sync_status: 'AH-Net estimate (NOT MIDI confirmed)',
+		})
+
+		this.log('info', `CH38 MIDI cache initialized to ${midi} from AH-Net ${db.toFixed(2)} dB (NO MIDI SENT)`)
+	}
+
+	syncTestedChannelsMidiCache(): void {
+		if (!this.config.enableExperimentalRead) {
+			this.log('warn', 'Multi-channel sync rejected: experimental AH-Net disabled')
+			return
+		}
+
+		if (this.ahnetRunning) {
+			this.log('warn', 'Multi-channel sync rejected: AH-Net read still running')
+			return
+		}
+
+		let synchronized = 0
+		let skipped = 0
+
+		for (const channel of [38, 1, 25]) {
+			const timestamp = this.ahnetReadingTimes.get(channel)
+			const db = this.ahnetDecoded.get(channel)
+
+			if (
+				timestamp === undefined ||
+				Date.now() - timestamp >= 60000 ||
+				db === undefined ||
+				!Number.isFinite(db) ||
+				db < -10 ||
+				db > 5
+			) {
+				this.log('warn', `CH${channel} sync skipped: no fresh calibrated reading`)
+				skipped++
+				continue
+			}
+
+			if (this.confirmedFaders.has(channel) || this.faderPositions.has(channel)) {
+				this.log('warn', `CH${channel} sync skipped: MIDI position already known`)
+				skipped++
+				continue
+			}
+
+			const midi = this.dbToMidi(db)
+
+			this.faderPositions.set(channel, midi)
+			this.updateFaderKnownCount()
+
+			this.setVariableValues({
+				[`input_${channel}_midi_known`]: String(midi),
+				[`input_${channel}_live_db`]: midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1),
+				[`input_${channel}_midi_difference`]: '0',
+				[`input_${channel}_sync_status`]: 'AH-Net estimate (NOT MIDI confirmed)',
+			})
+
+			this.log('info', `CH${channel} MIDI cache initialized to ${midi} from AH-Net ${db.toFixed(2)} dB (NO MIDI SENT)`)
+
+			synchronized++
+		}
+
+		this.log('info', `Multi-channel sync completed: ${synchronized} initialized, ${skipped} skipped`)
+	}
+
+	// Read-only scene refresh: retain settling/cooldown and coalesce newer recalls.
+	// A cancelled older read never publishes into the latest scene epoch.
+	private pendingFields = new Map<string, SyncField>()
+	private pendingFull = false
+	private readNotBefore = 0
+	private activeFields = new Map<string, number>()
+	private canScheduleReads(): boolean {
+		return !!(
+			this.config?.protectedReadback &&
+			this.config.enableExperimentalRead &&
+			this.config.confirmExperimentalRead &&
+			!this.ahnetLocked &&
+			!this.stopping &&
+			this.isMixerOnline()
+		)
+	}
+	private requestField(kind: SyncKind, index: number, type: SyncField['type'], after?: number): void {
+		if (!this.canScheduleReads()) return
+		const f = targetedField(
+			kind,
+			index,
+			type,
+			!!this.config.enableMixMixerReadback,
+			this.config.mainMixIndex ?? 0,
+			this.config.subMixIndex ?? 0,
+		)
+		if (!f) return
+		const key = fieldKey(f),
+			active = this.activeFields.get(key)
+		if (
+			this.pendingFields.has(key) ||
+			(active !== undefined && (after === undefined || (active !== Infinity && active > after)))
+		)
+			return
+		this.pendingFields.set(key, f)
+		this.log('info', `DEV185 targeted read queued ${key}; no command replay`)
+		this.wakeReadScheduler()
+	}
+	private queueSceneRefresh(delayMs: number, _preserveLabel = false): void {
+		if (!this.canScheduleReads()) {
+			this.publishSyncLabel(
+				this.ahnetLocked
+					? this.protectedPauseLabel()
+					: !this.config?.protectedReadback
+						? 'MIDI ONLY'
+						: !this.isMixerOnline()
+							? 'OFFLINE'
+							: 'SYNC DISABLED',
+			)
+			return
+		}
+		this.pendingFull = true
+		this.readNotBefore = Math.max(this.readNotBefore, Date.now() + delayMs)
+		if (!this.ahnetRunning || !/^SYNC \d+%$/.test(this.syncLabel)) this.publishSyncLabel('SYNC QUEUED')
+		this.wakeReadScheduler()
+	}
+	private wakeReadScheduler(): void {
+		if (this.sceneRefreshTimer) {
+			clearTimeout(this.sceneRefreshTimer)
+			this.sceneRefreshTimer = undefined
+		}
+		if (!this.canScheduleReads()) {
+			if (this.ahnetLocked) {
+				this.pendingFields.clear()
+				this.pendingFull = false
+				this.pendingNames = false
+				this.publishSyncLabel(this.protectedPauseLabel())
+			}
+			return
+		}
+		if (!this.pendingFull && !this.pendingFields.size && (!this.pendingNames || this.undoUntil)) return
+		// Busy tasks explicitly wake us from finally, not a polling loop.
+		if (
+			this.ahnetRunning ||
+			this.sceneWriteBusy ||
+			this.liveProbeBusy ||
+			this.serviceMode !== 'recall' ||
+			this.muteCommandTokens.size
+		)
+			return
+		let cooldown: number
+		try {
+			cooldown = protectionDelay(this.config.host)
+		} catch (e) {
+			this.ahnetLocked = true
+			this.invalidateDerivedState()
+			this.pendingFields.clear()
+			this.pendingFull = false
+			this.pendingNames = false
+			this.publishSyncLabel('AH-NET PAUSED')
+			this.log('warn', 'DEV185 protection: ' + String(e))
+			return
+		}
+		const delay = Math.max(
+			0,
+			cooldown,
+			this.productionStats().connectedAt + 15000 - Date.now(),
+			this.readNotBefore - Date.now(),
+			this.ahnetLastAttemptAt + this.fastSyncCooldownMs - Date.now(),
+			this.ahnetRetryAfter - Date.now(),
+		)
+		this.sceneRefreshTimer = setTimeout(
+			() => {
+				this.sceneRefreshTimer = undefined
+				if (!this.canScheduleReads()) return
+				if (
+					this.ahnetRunning ||
+					this.muteCommandTokens.size ||
+					this.serviceMode !== 'recall' ||
+					this.sceneWriteBusy ||
+					this.liveProbeBusy
+				)
+					return
+				if (this.pendingFull) {
+					this.pendingFull = false
+					this.readNotBefore = 0
+					this.pendingFields.clear()
+					this.pendingResyncChannels.clear()
+					void this.readExperimentalSnapshot()
+				} else if (this.pendingFields.size) {
+					const plan = [...this.pendingFields.values()]
+					this.pendingFields.clear()
+					void this.readExperimentalSnapshot([], plan)
+				} else if (this.pendingNames && !this.undoUntil) {
+					this.pendingNames = false
+					void this.runNameRefresh()
+				}
+			},
+			Math.max(5, delay + 5),
+		)
+		this.sceneRefreshTimer.unref?.()
+	}
+
+	// Opt-in, bounded read-only diagnostic: one session, CH38 only, 20 seconds.
+	async calibrateCh38(): Promise<void> {
+		if (!this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
+			this.log('warn', 'Calibration blocked: experimental AH-Net readback is not enabled and acknowledged')
+			return
+		}
+		if (this.ahnetRunning || this.ahnetLocked) {
+			this.log('warn', 'Calibration blocked: AH-Net busy or safety limit reached')
+			return
+		}
+		const remaining = Math.max(
+			0,
+			this.ahnetLastAttemptAt + this.ahnetCooldownMs - Date.now(),
+			this.ahnetRetryAfter - Date.now(),
+		)
+		if (remaining > 0) {
+			this.log('warn', `Calibration blocked: wait ${Math.ceil(remaining / 1000)} seconds for AH-Net cooldown`)
+			return
+		}
+		this.ahnetAttempts++
+		this.ahnetLastAttemptAt = Date.now()
+		this.ahnetRunning = true
+		try {
+			this.log(
+				'info',
+				'CH38 CALIBRATION starting: ONE read-only AH-Net connection, 20 seconds, max 80 samples; move physical fader from 0 to fully down',
+			)
+			await readRawSnapshot(
+				this.config.host,
+				[38],
+				(_channel, raw) => {
+					this.log(
+						'info',
+						`CH38 CALIBRATION raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()} decimal=${raw} provisionalLinearDb=${((raw - 0x8000) / 256).toFixed(2)} (raw is authoritative; provisional dB mapping requires physical validation)`,
+					)
+				},
+				(stage) => {
+					if (stage.startsWith('CALIBRATION') || stage === 'completed') this.log('info', `AH-Net ${stage}`)
+				},
+				{ channel: 38, durationMs: 20000, intervalMs: 250 },
+			)
+			this.log('info', `CH38 CALIBRATION completed (session ${this.ahnetAttempts}); NO MIDI or AH-Net fader writes`)
+		} catch (error) {
+			this.ahnetLocked = true
+			this.log(
+				'warn',
+				`CH38 CALIBRATION stopped: ${error instanceof Error ? error.message : String(error)}; AH-Net safety lock engaged, no retry`,
+			)
+		} finally {
+			this.ahnetRunning = false
+		}
+	}
+
+	// Opt-in exploratory AH-Net reads; never promote candidate data into control caches.
+	async probeAdditionalReadback(): Promise<void> {
+		if (!this.config.enableExperimentalRead || !this.config.confirmExperimentalRead) {
+			this.log('warn', 'DEV35 PROBE blocked: enable and acknowledge experimental AH-Net reads in connection settings')
+			return
+		}
+		if (this.ahnetRunning || this.ahnetLocked) {
+			this.log('warn', 'DEV35 PROBE blocked: AH-Net busy or locked')
+			return
+		}
+		this.ahnetRunning = true
+		try {
+			this.log(
+				'info',
+				'DEV36 PROBE: independent AH-Net sessions for each candidate; no cache promotion or fader writes',
+			)
+			const candidates = [
+				{ channel: 17, label: '0x10 (overlaps input 17; CONTROL)' },
+				{ channel: 32, label: '0x1F (overlaps input 32; CONTROL)' },
+				{ channel: 102, label: '0x65 (SUB candidate)' },
+				{ channel: 107, label: '0x6A (MAIN candidate)' },
+			]
+			for (const candidate of candidates) {
+				try {
+					let gotPosition = false
+					await readRawSnapshot(
+						this.config.host,
+						[candidate.channel],
+						(_ch, raw) => {
+							gotPosition = true
+							this.log(
+								'info',
+								`DEV36 RESULT ${candidate.label}: matched input-format response raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()}; object identity NOT established; cache unchanged`,
+							)
+						},
+						(stage) => {
+							if (
+								stage.startsWith('CH') ||
+								stage.startsWith('RC6 SNAPSHOT FAILURE') ||
+								stage.startsWith('DEV36 PROTOCOL')
+							)
+								this.log('info', `DEV36 ${candidate.label}: ${stage}`)
+						},
+						undefined,
+						true,
+					)
+					if (!gotPosition)
+						this.log('warn', `DEV36 RESULT ${candidate.label}: no matching fader response; cache unchanged`)
+				} catch (error) {
+					this.log(
+						'warn',
+						`DEV36 RESULT ${candidate.label}: ${error instanceof Error ? error.message : String(error)}; continuing next candidate; cache unchanged`,
+					)
+				}
+			}
+			this.log('info', 'DEV36 PROBE finished all four independent candidates. No control cache changes.')
+		} catch (error) {
+			this.log(
+				'warn',
+				`DEV35 PROBE stopped without cache changes: ${error instanceof Error ? error.message : String(error)}`,
+			)
+		} finally {
+			this.ahnetRunning = false
+		}
+	}
+
+	// Diagnostic only: compare a recent physical MIDI feedback position with a
+	// single CH38 AH-Net snapshot. No fader cache promotion or fader writes.
+	async compareCh38MidiAhnet(): Promise<void> {
+		if (!this.confirmedFaders.has(38) || !this.midiFeedbackAt.has(38)) {
+			this.log('warn', 'CH38 VERIFY: no confirmed MIDI feedback. Move CH38 physically first; no AH-Net attempt used.')
+			return
+		}
+		const beforeAt = this.midiFeedbackAt.get(38)!
+		const beforeValue = this.faderPositions.get(38)
+		if (beforeValue === undefined || Date.now() - beforeAt > 15000) {
+			this.log(
+				'warn',
+				'CH38 VERIFY: MIDI feedback older than 15 seconds. Move CH38 physically first; no AH-Net attempt used.',
+			)
+			return
+		}
+		const attemptsBefore = this.ahnetAttempts
+		const startedAt = Date.now()
+		this.log(
+			'info',
+			`CH38 VERIFY: MIDI before AH-Net value=${beforeValue} dB=${beforeValue === 0 ? '-inf' : this.midiToDb(beforeValue).toFixed(2)} ageMs=${startedAt - beforeAt}; requesting ONE read-only snapshot`,
+		)
+		await this.readExperimentalSnapshot([38])
+		if (this.ahnetAttempts === attemptsBefore) {
+			this.log('warn', 'CH38 VERIFY: AH-Net snapshot did not start (cooldown, safety lock, or disabled); no comparison')
+			return
+		}
+		const readAt = this.ahnetReadingTimes.get(38)
+		const raw = this.ahnetRaw.get(38)
+		const afterAt = this.midiFeedbackAt.get(38)
+		const afterValue = this.faderPositions.get(38)
+		if (readAt === undefined || readAt < startedAt || raw === undefined) {
+			this.log('warn', 'CH38 VERIFY: no fresh AH-Net CH38 response; no comparison')
+			return
+		}
+		if (afterAt !== beforeAt || afterValue !== beforeValue) {
+			this.log(
+				'warn',
+				`CH38 VERIFY: fader moved during snapshot; beforeMIDI=${beforeValue} afterMIDI=${afterValue ?? 'unknown'} raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()}; comparison INCONCLUSIVE`,
+			)
+			return
+		}
+		if (raw < 0x4a00 || raw > 0x8a00) {
+			this.log(
+				'info',
+				`CH38 VERIFY: raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()} outside finite -54..+10 dB; MIDI=${beforeValue}; comparison INCONCLUSIVE (0x0000 remains bottom candidate). NO CACHE PROMOTION. NO FADER WRITES.`,
+			)
+			return
+		}
+		const ahDb = (raw - 0x8000) / 256
+		const estimatedMidi = this.dbToMidi(ahDb)
+		const delta = estimatedMidi - beforeValue
+		this.log(
+			'info',
+			`CH38 VERIFY RESULT: raw=0x${raw.toString(16).padStart(4, '0').toUpperCase()} ahDb=${ahDb.toFixed(2)} midi=${beforeValue} midiDb=${this.midiToDb(beforeValue).toFixed(2)} estimatedMidi=${estimatedMidi} deltaSteps=${delta} ${Math.abs(delta) <= 2 ? 'AGREEMENT_WITHIN_2_STEPS' : 'DISAGREEMENT'}. NO CACHE PROMOTION. NO FADER WRITES.`,
+		)
+	}
+
+	// Manual only. One AH-Net connection per action, no retries, cooldown,
+	// and a strict lifetime cap. A failed request locks reads until module restart.
+	async readExperimentalSnapshot(
+		channels: number[] = Array.from({ length: 48 }, (_, i) => i + 1),
+		explicitPlan?: SyncField[],
+	): Promise<void> {
+		if (!this.canScheduleReads()) {
+			this.log('warn', 'DEV185 protected read unavailable')
+			return
+		}
+		if (this.ahnetRunning || this.sceneWriteBusy || this.liveProbeBusy || this.serviceMode !== 'recall') {
+			this.log('warn', 'DEV185 read busy; use queued refresh')
+			return
+		}
+		if (Date.now() - this.productionStats().connectedAt < 15000) {
+			this.log('warn', 'DEV185 wait 15s after MIDI connect')
+			return
+		}
+		const plan =
+			explicitPlan ??
+			syncPlan(
+				channels,
+				!!this.config.enableMixMixerReadback,
+				this.config.mainMixIndex ?? 0,
+				this.config.subMixIndex ?? 0,
+			)
+		if (!plan.length) return
+		const full =
+			!explicitPlan &&
+			channels.length === 48 &&
+			Array.from({ length: 48 }, (_, i) => i + 1).every((i) => channels.includes(i))
+		this.ahnetAttempts++
+		this.ahnetLastAttemptAt = Date.now()
+		this.ahnetRunning = true
+		const epoch = this.cacheEpoch,
+			generation = ++this.snapshotGeneration,
+			started = Date.now(),
+			socket = this.socket,
+			config = this.config
+		const valid = () =>
+			!this.stopping &&
+			this.cacheEpoch === epoch &&
+			this.snapshotGeneration === generation &&
+			this.socket === socket &&
+			this.config === config &&
+			this.isMixerOnline()
+		const fast = createFastSync(config.host, (m) => this.log(m.includes('UNCALIBRATED') ? 'warn' : 'debug', m))
+		this.activeFastSync = fast
+		this.activeFields = new Map(plan.map((f) => [fieldKey(f), Infinity]))
+		const previousSyncLabel = this.syncLabel
+		this.publishSyncLabel('SYNC 0%')
+		this.log('info', `DEV185 READ START ${full ? 'full' : 'targeted'} fields=${plan.length}; read only`)
+		try {
+			const includeNames = full && !!config.autoChannelNames && (!this.namesReadThisConnection || this.persistentLive())
+			if (includeNames) this.publishChannelNames('READING')
+			const received = await fast.read(
+				plan,
+				valid,
+				(done, total) => {
+					if (valid() && (done === total || done % 10 === 0))
+						this.publishSyncLabel(`SYNC ${Math.min(99, Math.floor((done * 100) / total))}%`)
+				},
+				(f, value, at) => {
+					if (!valid()) return
+					this.activeFields.set(fieldKey(f), at)
+					this.applyVerifiedField(f, value, at)
+				},
+				includeNames
+					? {
+							objects: channelNamePlan(),
+							complete: (values) => {
+								if (valid()) this.acceptChannelNames(values)
+							},
+						}
+					: undefined,
+			)
+			if (!valid()) return
+			const stats = this.productionStats()
+			if (full) this.lastSyncCoverage = `${received.size}/${plan.length}`
+			if (full) {
+				this.lastFullSyncAt = Date.now()
+				if (received.size === plan.length) {
+					stats.syncFull++
+					stats.syncMs += Date.now() - started
+					this.publishSyncLabel('SYNCED')
+				} else {
+					stats.syncPartial++
+					this.publishSyncLabel(`PARTIAL ${received.size}/${plan.length}`)
+				}
+				this.queueChannelNames()
+			} else {
+				stats.syncPartial++
+				this.publishSyncLabel(
+					this.pendingFull
+						? 'SYNC QUEUED'
+						: received.size === plan.length
+							? previousSyncLabel
+							: `PARTIAL ${received.size}/${plan.length}`,
+				)
+			}
+			this.log(
+				'info',
+				`DEV185 SYNC COMPLETE ${received.size}/${plan.length} validated responses; elapsedMs=${Date.now() - started}`,
+			)
+			this.reportMuteCoverage('DEV185 readback')
+			this.updateFaderKnownCount()
+			if (full) this.warmStoreState()
+		} catch (e) {
+			if (valid()) {
+				this.ahnetFailures++
+				this.productionStats().syncFailed++
+				this.ahnetLocked = true
+				this.invalidateDerivedState()
+				this.publishSyncLabel('AH-NET PAUSED')
+				this.log('warn', `DEV185 AH-Net read failed: ${String(e)}; no automatic retry; MIDI independent`)
+				this.updateFaderKnownCount()
+			}
+		} finally {
+			fast.cancel()
+			if (this.activeFastSync === fast) this.activeFastSync = undefined
+			this.activeFields.clear()
+			this.ahnetRunning = false
+			this.wakeReadScheduler()
+		}
+	}
+	private invalidateDerivedState(): void {
+		this.publishChannelNames(this.verifiedCatalog ? 'CACHED — AH-NET PAUSED' : 'AH-NET PAUSED — no verified names')
+		for (const ch of this.initializedFaders.keys()) {
+			this.syncedDb.delete(ch)
+			this.relativeTargets.delete(ch)
+			this.setVariableValues({
+				[`input_${ch}_live_db`]: 'unknown',
+				[`input_${ch}_midi_known`]: 'unknown',
+				[`input_${ch}_sync_status`]: 'AH-Net paused; position unknown',
+			})
+		}
+		for (const ch of this.commandedFaders.keys()) {
+			this.faderPositions.delete(ch)
+			this.relativeTargets.delete(ch)
+			this.syncedDb.delete(ch)
+			this.setVariableValues({
+				[`input_${ch}_live_db`]: 'unknown',
+				[`input_${ch}_midi_known`]: 'unknown',
+				[`input_${ch}_sync_status`]: 'AH-Net paused; unconfirmed command',
+			})
+		}
+		this.stopAllFaderHolds()
+		this.commandedFaders.clear()
+		this.pendingWriteAt.clear()
+		this.unverifiedTargets.clear()
+		this.stripPending().clear()
+		this.muteWriteAt.clear()
+		this.initializedFaders.clear()
+		this.ahnetRaw.clear()
+		this.ahnetDecoded.clear()
+		this.ahnetReadingTimes.clear()
+		for (const [key, observation] of this.observedStripMidi)
+			if (observation.source !== 'MIDI') {
+				this.observedStripMidi.delete(key)
+				this.confirmedDcaPositions.delete(key)
+			}
+		for (const key of this.muteReadAt.keys()) {
+			const [kind, index] = key.split(':')
+			this.invalidateOneMute(kind as SyncKind, Number(index))
+		}
+		this.expiredInputs.clear()
+		this.reportMuteCoverage('AH-Net paused')
+		this.updateFaderKnownCount()
+	}
+	private applyVerifiedField(f: SyncField, value: number | undefined, at: number): void {
+		const { kind, index, type } = f
+		if (type === 'mute') {
+			const key = `${kind}:${index}`,
+				pending = this.muteWriteAt.get(key)
+			if (Math.max(this.muteMidiAt.get(key) ?? 0, this.muteReadAt.get(key) ?? 0) >= at || (pending && pending.at >= at))
+				return
+			this.pendingFields.delete(fieldKey(f))
+			if (value === undefined) {
+				this.invalidateOneMute(kind, index)
+				this.muteWriteAt.delete(key)
+				return
+			}
+			if (pending) {
+				this.log(
+					'info',
+					`DEV185 ${key} AH-Net ${pending.desired === (value === 1) ? 'VERIFIED' : 'MISMATCH'}: requested ${pending.desired}, observed ${value === 1}; no retry`,
+				)
+				this.muteWriteAt.delete(key)
+			}
+			this.muteReadAt.set(key, at)
+			this.updateMuteState(kind, index, value === 1, 'AH-Net')
+			return
+		}
+		if (kind !== 'input') {
+			const key = this.stripCacheKey(
+				kind === 'dca' ? 'dca' : 'mix',
+				kind === 'dca' ? index : kind === 'main' ? this.config.mainMixIndex! : this.config.subMixIndex!,
+			)
+			if ((this.observedStripMidi.get(key)?.at ?? 0) >= at || (this.stripPending().get(key)?.sentAt ?? 0) >= at) return
+			this.pendingFields.delete(fieldKey(f))
+			if (value === undefined) {
+				this.observedStripMidi.delete(key)
+				this.confirmedDcaPositions.delete(key)
+				this.stripPending().delete(key)
+				return
+			}
+			const midi = this.isObservedBottomRaw(value) ? 0 : this.dbToMidi((value - 0x8000) / 256)
+			this.acceptStripReadback(key, midi, at)
+			return
+		}
+		const ch = index,
+			pending = this.unverifiedTargets.get(ch)
+		if (
+			Math.max(this.midiFeedbackAt.get(ch) ?? 0, this.ahnetReadingTimes.get(ch) ?? 0) >= at ||
+			(pending && pending.sentAt >= at) ||
+			(this.commandedFaders.get(ch)?.at ?? 0) >= at
+		)
+			return
+		this.pendingFields.delete(fieldKey(f))
+		if (value === undefined) {
+			this.pendingWriteAt.delete(ch)
+			this.unverifiedTargets.delete(ch)
+			this.expiredInputs.delete(ch)
+			this.stopFaderHold(ch, 1)
+			this.stopFaderHold(ch, -1)
+			this.ahnetRaw.delete(ch)
+			this.ahnetDecoded.delete(ch)
+			this.ahnetReadingTimes.delete(ch)
+			this.initializedFaders.delete(ch)
+			this.syncedDb.delete(ch)
+			this.relativeTargets.delete(ch)
+			this.confirmedFaders.delete(ch)
+			this.commandedFaders.delete(ch)
+			this.faderPositions.delete(ch)
+			this.setVariableValues({
+				[`input_${ch}_status`]: 'uncalibrated',
+				[`input_${ch}_sync_status`]: 'unverified raw; relative blocked',
+				[`input_${ch}_live_db`]: 'unknown',
+				[`input_${ch}_midi_known`]: 'unknown',
+			})
+			this.updateFaderKnownCount()
+			return
+		}
+		const db = this.isObservedBottomRaw(value) ? -Infinity : (value - 0x8000) / 256,
+			midi = db === -Infinity ? 0 : this.dbToMidi(db)
+		this.ahnetRaw.set(ch, value)
+		this.ahnetDecoded.set(ch, db)
+		this.ahnetReadingTimes.set(ch, at)
+		this.setVariableValues({
+			[`input_${ch}_db`]: db === -Infinity ? '-inf' : db.toFixed(2),
+			[`input_${ch}_status`]: 'fresh',
+			[`input_${ch}_midi_preview`]: String(midi),
+			[`input_${ch}_midi_difference`]: 'unknown',
+		})
+		if (!(this.config.enableReadOnlyCacheInit || this.config.enableSnapshotRelative) && !pending) return
+		if (pending) {
+			const delta = Math.abs(pending.midi - midi)
+			if (this.expiredInputs.delete(ch)) this.productionStats().faderRecoveredAfterTimeout++
+			if (delta <= 1) this.productionStats().faderReadbackVerified++
+			else this.productionStats().faderMismatches++
+			this.log(
+				delta <= 1 ? 'info' : 'warn',
+				`DEV185 CH${ch} AH-Net READBACK ${delta <= 1 ? 'VERIFIED' : 'MISMATCH'} requested=${pending.midi} observed=${midi}; no retry`,
+			)
+			this.unverifiedTargets.delete(ch)
+			this.pendingWriteAt.delete(ch)
+		}
+		if (this.confirmedFaders.has(ch) && this.faderPositions.get(ch) === midi) return
+		this.confirmedFaders.delete(ch)
+		this.commandedFaders.delete(ch)
+		this.faderPositions.delete(ch)
+		this.relativeTargets.delete(ch)
+		this.initializedFaders.set(ch, { midi, readAt: at })
+		if (db === -Infinity) this.syncedDb.delete(ch)
+		else this.syncedDb.set(ch, db)
+		this.setVariableValues({
+			[`input_${ch}_live_db`]: midi === 0 ? '-inf' : this.midiToDb(midi).toFixed(1),
+			[`input_${ch}_midi_known`]: String(midi),
+			[`input_${ch}_sync_status`]: this.config.enableSnapshotRelative
+				? 'AH-Net calibrated snapshot (relative enabled for 10min)'
+				: 'AH-Net initialized (read only)',
+		})
+		this.updateFaderKnownCount()
+	}
+
+	async configUpdated(config: ModuleConfig): Promise<void> {
+		this.invalidateUndo()
+		if (!this.sceneWriteBusy && this.serviceMode.startsWith('fade_')) this.cancelFade()
+		if (this.serviceMode === 'store_select' || this.serviceMode === 'store_confirm') this.cancelStoreSelection()
+		if (this.serviceMode.startsWith('copy_') && this.serviceMode !== 'copy_failed' && !this.sceneWriteBusy)
+			this.cancelServiceWorkflow()
+		if (this.config?.host !== String(config.host ?? '').trim()) {
+			closeReadbackSession()
+			closeMixMixerSession()
+		}
+		this.clearServiceArm()
+		if (!this.sceneWriteBusy && this.serviceMode !== 'copy_failed') {
+			this.selectedCopySource = 0
+			this.selectedCopyDestination = 0
+			this.copyTargets = []
+		}
+		this.config = normalizeConfig(config)
+		this.reconnectFailures = 0
+
+		if (
+			((!this.config.autoSceneReadback && !this.config.autoConnectReadback) ||
+				!this.config.enableExperimentalRead ||
+				!this.config.confirmExperimentalRead) &&
+			this.sceneRefreshTimer
+		) {
+			clearTimeout(this.sceneRefreshTimer)
+			this.sceneRefreshTimer = undefined
+		}
+
+		// Keep custom labels in definitions and already installed smart buttons.
+		this.publishServiceLabels()
+		this.updateActions()
+		this.updateFeedbacks()
+		this.updatePresets()
+		this.checkFeedbacks('operation_progress')
+
+		// Reconnect invalidates caches; transient readback backoff clears on successful connection.
+		this.initializedFaders.clear()
+		this.syncedDb.clear()
+		this.relativeTargets.clear()
+		this.pendingResyncChannels.clear()
+		this.refreshRequestEpoch++
+		void this.connect().catch((error: unknown) => this.log('error', `MIDI connection setup failed: ${String(error)}`))
+	}
+
+	getConfigFields(): SomeCompanionConfigField[] {
+		return GetConfigFields()
+	}
+
+	updateActions(): void {
+		UpdateActions(this)
+	}
+
+	updateFeedbacks(): void {
+		UpdateFeedbacks(this)
+	}
+
+	updatePresets(): void {
+		UpdatePresets(this)
+	}
+
+	updateVariableDefinitions(): void {
+		UpdateVariableDefinitions(this)
+	}
+
+	async destroy(): Promise<void> {
+		this.clearUndoArm()
+		this.clearUndoResult()
+		this.clearSelectionIdle()
+		this.clearFadeResult()
+		this.clearProactiveFaderTimer()
+		this.clearStoreTimer()
+		this.finishStoreWatch('module shutdown')
+		if (this.copyResultTimer) clearTimeout(this.copyResultTimer)
+		this.copyResultTimer = undefined
+		this.clearServiceArm()
+		this.clearSceneRequestTimer()
+		this.stopAllFaderHolds()
+		if (this.dev53RetryTimer) {
+			clearTimeout(this.dev53RetryTimer)
+			this.dev53RetryTimer = undefined
+		}
+		closeReadbackSession()
+		closeMixMixerSession()
+		if (this.sceneRefreshTimer) clearTimeout(this.sceneRefreshTimer)
+		this.closeProductionConnection('shutdown')
+		this.logProductionSummary('shutdown total')
+		this.stopping = true
+
+		if (this.ahnetStaleTimer) {
+			clearInterval(this.ahnetStaleTimer)
+			this.ahnetStaleTimer = undefined
+		}
+
+		if (this.reconnectTimer) {
+			clearTimeout(this.reconnectTimer)
+			this.reconnectTimer = undefined
+		}
+
+		this.stopAllFaderHolds()
+		this.connectGeneration++
+		await this.closePersistent()
+		await this.closeMidi()
+
+		this.resetMidiState()
+		this.log('debug', 'GLD connection closed')
+	}
 }
