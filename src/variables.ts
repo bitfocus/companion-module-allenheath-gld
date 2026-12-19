@@ -1,6 +1,6 @@
 import type ModuleInstance from './main.js'
 import { SERVICE_SLOTS, serviceSlotLabel } from './service-layout.js'
-import { channelNameValues, NAME_TARGETS } from './channel-names.js'
+import { channelNameValues, NAME_TARGETS, CHANNEL_CATALOG_UNAVAILABLE } from './channel-names.js'
 
 export type VariablesSchema = {
   [key: string]: string
@@ -8,6 +8,7 @@ export type VariablesSchema = {
 
 export function UpdateVariableDefinitions(self: ModuleInstance): void {
   const definitions: Record<string, { name: string }> = {}
+  definitions.gld_channel_catalog={name:'Verified input channel catalog (JSON; check capture timestamp and name status)'};
   definitions.gld_channel_names_status={name:'Live input/DCA name read status'};
   for(const s of SERVICE_SLOTS)definitions[`service_${s.id}_label`]={name:`${s.label} slot custom label`};
   for(const t of NAME_TARGETS)for(let i=1;i<=t.count;i++){
@@ -97,7 +98,7 @@ export function UpdateVariableDefinitions(self: ModuleInstance): void {
   self.setVariableDefinitions(definitions)
 
   const initialValues: Record<string, string> = {
-    ...channelNameValues(),gld_channel_names_status:'NOT READ',
+    ...channelNameValues(),gld_channel_names_status:'NOT READ',gld_channel_catalog:CHANNEL_CATALOG_UNAVAILABLE,
     ...Object.fromEntries(SERVICE_SLOTS.map(s=>[`service_${s.id}_label`,serviceSlotLabel(self.config,s.id)])),
     gld_health_status:'GLD OFFLINE',gld_health_detail:'No MIDI link',gld_last_sync_coverage:'—',
     gld_scene_current: 'unknown',

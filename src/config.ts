@@ -1,11 +1,10 @@
 import { Regex, type SomeCompanionConfigField } from '@companion-module/base'
 import { SERVICE_SLOTS, serviceSlotLabel, type ServiceSlotId } from './service-layout.js'
 
-import { normalizeVariableTemplate, normalizeCompanionPort } from './dynamic-labels.js'
+import { normalizeVariableTemplate } from './dynamic-labels.js'
 
 export type ModuleConfig = {
   enableExperimentalFade?: boolean
-  companionVariablePort?: number
   protectedReadback?: boolean
   protectedSceneCopy?: boolean
   autoChannelNames?: boolean
@@ -55,7 +54,6 @@ export function normalizeConfig(config: ModuleConfig): ModuleConfig {
       protectedReadback: config.protectedReadback !== false,
       protectedSceneCopy: config.protectedReadback !== false,
       autoChannelNames: config.autoChannelNames ?? true,
-      companionVariablePort: normalizeCompanionPort(config.companionVariablePort),
       ...Object.fromEntries(SERVICE_SLOTS.map(s=>[`service_dynamic_${s.id}`,normalizeVariableTemplate(config[`service_dynamic_${s.id}`])])),
       ...Object.fromEntries(SERVICE_SLOTS.map(s=>[`service_label_${s.id}`,serviceSlotLabel(config,s.id)])),
       protectedScenes: String(config.protectedScenes ?? ''),
@@ -126,12 +124,10 @@ export function GetConfigFields(): SomeCompanionConfigField[] {
     { type: 'checkbox', id: 'autoChannelNames', label: 'Keep input and DCA names updated (recommended ON)', width: 12, default: true },
     { type: 'static-text', id: 'channelNameHelp', label: 'Mixer channel names', width: 12, value: 'Uses live subscriptions and cached names for 48 inputs and 16 DCAs. Unknown names use channel numbers. Refresh Names is available in Utilities. Names do not change channel assignments.' },
     { type: 'static-text', id: 'serviceSceneHelp', label: 'Scene slot assignments', width: 12, value: 'Assign each slot a scene number (1–500; 0 disables) and a display label. Labels do not rename mixer scenes. Copy: select source, then targets; Store: select targets; Crossfade: select targets and choose duration. Confirm yellow; the other command cancels. Selection never recalls.' },
-    {type:'number',id:'companionVariablePort',label:'Local Companion HTTP port (dynamic labels only)',width:6,min:1,max:65535,default:8000},
-    {type:'static-text',id:'dynamicLabelHelp',label:'Optional dynamic scene labels',width:12,value:'Optional: paste $(connection:variable) for a live label. The static label is the fallback. Local HTTP API (normally 8000) refreshes every 2 seconds. Labels stay fixed during scene transactions and never change scene numbers.'},
+    {type:'static-text',id:'dynamicLabelHelp',label:'Optional dynamic scene labels',width:12,value:'For a live title, edit the smart scene button’s Operation progress feedback → Dynamic label (optional), and enter a Companion variable such as $(connection:variable). Copy/Store/Crossfade use the configured static slot label. Existing dynamic labels migrate where possible; see Help.'},
     ...SERVICE_SLOTS.flatMap((slot,index): SomeCompanionConfigField[] => [
       {type:'textinput', id:`service_${slot.id}`, label:`Scene slot ${index+1} — mixer scene number (0=disabled)`,width:6,default:'0'},
       {type:'textinput', id:`service_label_${slot.id}`, label:`Scene slot ${index+1} — button label`,width:6,default:slot.label},
-      {type:'textinput',id:`service_dynamic_${slot.id}`,label:`Scene slot ${index+1} — dynamic label (optional)`,width:12,default:''},
     ]),
   ]
 }

@@ -9,9 +9,9 @@ import {UpdateVariableDefinitions} from '../dist/variables.js';
 const x=new ModuleInstance({_isInstanceContext:true,id:'dev190-polish'});
 let feedbacks,actions,presets,sections,variables,values={},logs=[];
 const config=normalizeConfig({host:'127.0.0.1',service_song1:'60',service_song2:'61',service_label_song1:'Opening Song',protectedScenes:'58',blankStoreTemplate:58});
-Object.assign(x,{config,log:(level,message)=>logs.push([level,message]),setFeedbackDefinitions:v=>feedbacks=v,setActionDefinitions:v=>actions=v,setPresetDefinitions:(s,p)=>{sections=s;presets=p},setVariableDefinitions:v=>variables=v,setVariableValues:v=>Object.assign(values,v),checkFeedbacks:()=>{},isMixerOnline:()=>true,getLastSceneForButtons:()=>60,getServiceSlotDisplayLabel:id=>id==='song1'?'Live Song Title':undefined});
+Object.assign(x,{config,log:(level,message)=>logs.push([level,message]),setFeedbackDefinitions:v=>feedbacks=v,setActionDefinitions:v=>actions=v,setPresetDefinitions:(s,p)=>{sections=s;presets=p},setVariableDefinitions:v=>variables=v,setVariableValues:v=>Object.assign(values,v),checkFeedbacks:()=>{},isMixerOnline:()=>true,getLastSceneForButtons:()=>60});
 UpdateFeedbacks(x);UpdateActions(x);UpdatePresets(x);UpdateVariableDefinitions(x);
-const draw=(role,slot='song1')=>feedbacks.operation_progress.callback({options:{role,slot},image:{width:72,height:72}});
+const draw=(role,slot='song1')=>feedbacks.operation_progress.callback({options:{role,slot,dynamicLabel:slot==='song1'?'Live Song Title':''},image:{width:72,height:72}});
 const active=slot=>feedbacks.service_button_active.callback({options:{slot}});
 for(const syncLabel of ['SYNCED','TARGETED READ']){
  x.syncLabel=syncLabel;assert.equal(draw('slot').text,'Live Song Title');assert.equal(draw('slot','song2').text,'SCENE 3');assert.equal(draw('sync').text,'SYNC ALL');assert.equal(active('song1'),true);assert.equal(active('song2'),false);assert(!('bgcolor' in draw('slot'))); // preserve active green/custom color

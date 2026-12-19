@@ -13,21 +13,21 @@ const assert=(valid:()=>boolean)=>{if(!valid())throw new Error('operation supers
 class DataUnavailable extends Error {}
 type FieldValue={value:Buffer;at:number;revision:number;previous?:{value:Buffer;at:number}}
 type Waiter={match:(f:Buffer)=>boolean;resolve:(f:Buffer)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}
-export type PersistentHooks={acquire:(signal:AbortSignal)=>Promise<()=>void>;fault:(reason:string)=>void;log:(m:string)=>void;closed:(clean:boolean)=>void;update:(name:string,p:number,value:Buffer,at:number,changed:boolean)=>void}
+export type PersistentHooks={acquire:(signal:AbortSignal)=>Promise<()=>void>;fault:(reason:string,idle:boolean)=>void;log:(m:string)=>void;closed:(clean:boolean)=>void;update:(name:string,p:number,value:Buffer,at:number,changed:boolean)=>void}
 /** Capture-derived, single owner. TCP application frames and UDP heartbeat are independent.
  * All commands serialize; only initial subscription windows are pipelined (max eight).
  * No reconnect or fallback here. A lost heartbeat invalidates the entire subscription image. */
 export class PersistentTransport {
  private tcp?:net.Socket;private udp?:dgram.Socket;private abort=new AbortController();private release?:()=>void;
  private opening?:Promise<void>;private shutdown?:Promise<void>;private heartbeat?:ReturnType<typeof setInterval>;private lastHeart=0;private peerPort=0;private tag=0;private ready=false;private stopped=false;private failed?:Error;private buf=Buffer.alloc(0);private waiters:Waiter[]=[];private inbox:Buffer[]=[];private hello?:Buffer;private helloWake?:()=>void;
- private objects=new Map<string,number>();private names=new Map<number,string>();private subscribed=new Map<string,{name:string;parameter:number;width:number}>();private values=new Map<string,FieldValue>();private pendingValues=new Map<string,{resolve:()=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();private tail:Promise<void>=Promise.resolve();private patchSid?:number;private version=0;
+ private objects=new Map<string,number>();private names=new Map<number,string>();private subscribed=new Map<string,{name:string;parameter:number;width:number}>();private values=new Map<string,FieldValue>();private pendingValues=new Map<string,{resolve:()=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();private tail:Promise<void>=Promise.resolve();private patchSid?:number;private version=0;private pendingJobs=0;
  constructor(private host:string,private hooks:PersistentHooks,private port=51321,private heartbeatMs=1000,private timeout=2500){}
  get healthy(){return this.ready&&!this.stopped&&!this.failed&&Date.now()-this.lastHeart<Math.max(3500,this.heartbeatMs*3.5)}
  get active(){return !!this.opening&&!this.stopped&&!this.failed}
  get coverage(){return this.values.size}
  private log(m:string){this.hooks.log('DEV189 '+m)}
  private rejectAll(e:Error){for(const w of this.waiters.splice(0)){clearTimeout(w.timer);w.reject(e)}for(const w of this.pendingValues.values()){clearTimeout(w.timer);w.reject(e)}this.pendingValues.clear();this.helloWake?.()}
- private fail(reason:string){if(this.stopped||this.failed)return;this.failed=new Error(reason);this.ready=false;this.log('SESSION FAULT '+reason);try{this.hooks.fault(reason)}catch(e){this.log('fault persistence error '+String(e))}this.rejectAll(this.failed);void this.close(false).catch(e=>this.log('close failed '+String(e)))}
+ private fail(reason:string){if(this.stopped||this.failed)return;const idle=this.ready&&this.pendingJobs===0&&!this.waiters.length&&!this.pendingValues.size;this.failed=new Error(reason);this.ready=false;this.log('SESSION FAULT '+reason+' idle='+idle);try{this.hooks.fault(reason,idle)}catch(e){this.log('fault persistence error '+String(e))}this.rejectAll(this.failed);void this.close(false).catch(e=>this.log('close failed '+String(e)))}
  private send(b:Buffer){if(this.stopped||this.failed||!this.tcp?.writable)throw this.failed??new Error('AH-Net socket unavailable');if(this.ready&&!this.healthy)throw new Error('AH-Net heartbeat stale');if(this.tcp.writableLength+b.length>256*1024)throw new Error('AH-Net TX backlog exceeded');this.tcp.write(b)}
  private dispatch(f:Buffer){
   if(this.tag&&f[2]!==this.tag)throw new Error('unexpected AH-Net session tag');
@@ -64,7 +64,7 @@ export class PersistentTransport {
   if(this.stopped||this.failed)throw this.failed??new Error('transport closed');this.ready=true;this.log(`PERSISTENT READY local=${address}:${localPort} remote=${remote}:${this.peerPort} TCP=${this.port} tag=${this.tag}; heartbeat confirmed`);
  }
  private async ensure(){if(this.stopped||this.failed)throw this.failed??new Error('transport closed');if(!this.opening)this.opening=this.open().catch(e=>{if(!this.stopped)this.fail(String(e));throw e});await this.opening;if(!this.healthy)throw new Error('AH-Net heartbeat unavailable')}
- private run<T>(valid:()=>boolean,job:()=>Promise<T>):Promise<T>{const p=this.tail.then(async()=>{assert(valid);await this.ensure();assert(valid);try{return await job()}catch(e){if(!this.stopped&&!(e instanceof DataUnavailable)&&valid())this.fail(String(e));throw e}});this.tail=p.then(()=>{},()=>{});return p}
+ private run<T>(valid:()=>boolean,job:()=>Promise<T>):Promise<T>{this.pendingJobs++;const p=this.tail.then(async()=>{assert(valid);await this.ensure();assert(valid);try{return await job()}catch(e){if(!this.stopped&&!(e instanceof DataUnavailable)&&valid())this.fail(String(e));throw e}}).finally(()=>{this.pendingJobs--});this.tail=p.then(()=>{},()=>{});return p}
  private async object(name:string){let sid=this.objects.get(name);if(sid!==undefined)return sid;sid=await this.register(name);if(this.names.has(sid))throw new Error('duplicate mixer registration ID');this.objects.set(name,sid);this.names.set(sid,name);return sid}
  private async subscribe(name:string,fields:readonly {parameter:number;width:number}[],valid:()=>boolean){assert(valid);const sid=await this.object(name);const todo=fields.filter(f=>!this.subscribed.has(key(name,f.parameter)));for(let i=0;i<todo.length;i+=8){assert(valid);const group=todo.slice(i,i+8);const frames:Buffer[]=[];const promises:Promise<void>[]=[];
     for(const f of group){const k=key(name,f.parameter);if(this.subscribed.has(k))continue;this.subscribed.set(k,{name,...f});promises.push(new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>{this.pendingValues.delete(k);this.log('VALUE NOT AVAILABLE '+k+'; no retry');resolve()},this.timeout);this.pendingValues.set(k,{resolve,reject,timer})}));frames.push(pack(sid,REG,6,Buffer.concat([word(0),word(sid),word(f.parameter),word(f.parameter),word(1)])),pack(sid,sid,8))}

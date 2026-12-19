@@ -43,15 +43,26 @@ class Link {
 export function legacyAhnetDisabled():never {throw new Error('DEV182 legacy AH-Net transport unavailable; use protected readback')}
 const dir=()=>join(homedir(),'.gld80-diagnostics','DEV182')
 const paths=(host:string)=>{const key=createHash('sha256').update(host.trim().toLowerCase()).digest('hex').slice(0,16);const folder=dir();return {folder,state:join(folder,key+'.json'),lock:join(folder,key+'.lock')}}
-type State={lastStart:number;fault?:string}
-function load(path:string):State{try{const s=JSON.parse(readFileSync(path,'utf8'));if(!Number.isFinite(s.lastStart)||s.lastStart<0||s.fault!==undefined&&typeof s.fault!=='string')throw new Error('invalid state');return s}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return {lastStart:0};throw e}}
+type State={lastStart:number;fault?:string;idleRecoveryAt?:number;lastAutoRecovery?:number}
+export const AUTO_RECOVERY_REPEAT_MS=300000;
+export function recoverableIdleFault(s:State):boolean {
+ const at=s.idleRecoveryAt;return s.fault==='DEV189 unexpected TCP FIN'&&typeof at==='number'&&Number.isFinite(at)&&at>0&&at<=Date.now()&&(!s.lastAutoRecovery||at-s.lastAutoRecovery>=AUTO_RECOVERY_REPEAT_MS)
+}
+function load(path:string):State{try{const s=JSON.parse(readFileSync(path,'utf8'));if(!Number.isFinite(s.lastStart)||s.lastStart<0||s.fault!==undefined&&typeof s.fault!=='string'||s.idleRecoveryAt!==undefined&&(!Number.isFinite(s.idleRecoveryAt)||s.idleRecoveryAt<=0)||s.lastAutoRecovery!==undefined&&(!Number.isFinite(s.lastAutoRecovery)||s.lastAutoRecovery<=0))throw new Error('invalid state');return s}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return {lastStart:0};throw e}}
 function save(path:string,s:State){const temp=path+'.'+randomBytes(6).toString('hex')+'.tmp';writeFileSync(temp,JSON.stringify(s),{mode:0o600,flag:'wx'});renameSync(temp,path)}
 export function protectedState(host:string):State {return load(paths(host).state)}
-export function suspendHost(host:string,reason:string){const p=paths(host);mkdirSync(p.folder,{recursive:true,mode:0o700});const state=load(p.state);save(p.state,{...state,fault:reason});const owner=persistentOwners.get(host);if(owner)void owner.close(false).catch(()=>{})}
-export function clearProtectedFault(host:string,expected:string,valid:()=>boolean){
+export function suspendHost(host:string,reason:string,eligibleIdleFin=false){
+ const p=paths(host);mkdirSync(p.folder,{recursive:true,mode:0o700});const state=load(p.state),now=Date.now();
+ const eligible=eligibleIdleFin&&reason==='DEV189 unexpected TCP FIN'&&!state.fault&&(!state.lastAutoRecovery||now-state.lastAutoRecovery>=AUTO_RECOVERY_REPEAT_MS);
+ // A second fault or unsafe operation removes the eligibility. Keep any pre-existing hard latch.
+ const fault=eligibleIdleFin&&state.fault&&!recoverableIdleFault(state)?state.fault:reason;
+ save(p.state,{lastStart:state.lastStart,fault,lastAutoRecovery:state.lastAutoRecovery,...(eligible?{idleRecoveryAt:now}:{})});
+ const owner=persistentOwners.get(host);if(owner)void owner.close(false).catch(()=>{})
+}
+export function clearProtectedFault(host:string,expected:string,valid:()=>boolean,automaticIdleAt?:number){
  const p=paths(host);mkdirSync(p.folder,{recursive:true,mode:0o700});const fd=openSync(p.lock,'wx',0o600);closeSync(fd);
- try{const state=load(p.state);if(!valid()||!state.fault||state.fault!==expected)throw new Error('Recovery state changed; no changes made');
-  save(p.state,{lastStart:Math.max(Date.now(),state.lastStart)});
+ try{const state=load(p.state);if(!valid()||!state.fault||state.fault!==expected||(automaticIdleAt!==undefined&&(!recoverableIdleFault(state)||state.idleRecoveryAt!==automaticIdleAt)))throw new Error('Recovery state changed; no changes made');
+  save(p.state,{lastStart:Math.max(Date.now(),state.lastStart),lastAutoRecovery:automaticIdleAt===undefined?state.lastAutoRecovery:Date.now()});
  }finally{unlinkSync(p.lock)}
 }
 export function protectionDelay(host:string):number{const s=protectedState(host);if(s.fault)throw new Error('AH-Net protection latched: '+s.fault);if(persistentOwners.get(host)?.active)return 0;return Math.max(0,s.lastStart+PRODUCTION_LIMITS.startGap+100-Date.now())}
@@ -59,15 +70,15 @@ function packetLogger(host:string,log:(m:string)=>void){let count=0;const p=path
 function check(signal:AbortSignal,valid:()=>boolean){if(signal.aborted||!valid())throw abortError()}
 // A per-host exclusive file lock covers the actual TCP lifetime, including FIN.
 // An unclean process exit leaves the lock in place; no automatic unsafe takeover.
-async function acquire(host:string,signal:AbortSignal,valid:()=>boolean,limits:Limits,log:(m:string)=>void){const p=paths(host);mkdirSync(p.folder,{recursive:true,mode:0o700});for(;;){check(signal,valid);let fd:number;try{fd=openSync(p.lock,'wx',0o600)}catch(e){throw new Error('AH-Net session lock exists; stop other instances or inspect stale lock: '+String(e))}closeSync(fd);let retain=false;try{const state=load(p.state);if(state.fault)throw new Error('AH-Net protection latched: '+state.fault);const delay=Math.max(0,state.lastStart+limits.startGap+100-Date.now());if(delay){log('COOLDOWN '+delay+'ms');}else{save(p.state,{lastStart:Date.now()});retain=true;return ()=>unlinkSync(p.lock)}}finally{if(!retain)unlinkSync(p.lock)}const wait=Math.max(1,load(p.state).lastStart+limits.startGap+100-Date.now());await sleep(wait,undefined,{signal})}}
+async function acquire(host:string,signal:AbortSignal,valid:()=>boolean,limits:Limits,log:(m:string)=>void){const p=paths(host);mkdirSync(p.folder,{recursive:true,mode:0o700});for(;;){check(signal,valid);let fd:number;try{fd=openSync(p.lock,'wx',0o600)}catch(e){throw new Error('AH-Net session lock exists; stop other instances or inspect stale lock: '+String(e))}closeSync(fd);let retain=false;try{const state=load(p.state);if(state.fault)throw new Error('AH-Net protection latched: '+state.fault);const delay=Math.max(0,state.lastStart+limits.startGap+100-Date.now());if(delay){log('COOLDOWN '+delay+'ms');}else{save(p.state,{...state,lastStart:Date.now()});retain=true;return ()=>unlinkSync(p.lock)}}finally{if(!retain)unlinkSync(p.lock)}const wait=Math.max(1,load(p.state).lastStart+limits.startGap+100-Date.now());await sleep(wait,undefined,{signal})}}
 // One persistent owner per Companion instance/host. The legacy bounded transport
 // remains available to offline regression fixtures only; a registered owner never
 // falls back, even after a fault. The same durable lock protects all AH-Net traffic.
 const persistentOwners=new Map<string,PersistentTransport>();
-export function attachPersistent(host:string,logger:(m:string)=>void,onFault:(reason:string)=>void,onUpdate:(name:string,p:number,value:Buffer,at:number,changed:boolean)=>void){
+export function attachPersistent(host:string,logger:(m:string)=>void,onFault:(reason:string)=>void,onUpdate:(name:string,p:number,value:Buffer,at:number,changed:boolean)=>void,allowIdleFin?:()=>boolean){
  if(persistentOwners.has(host))throw new Error('Another persistent GLD owner is already registered');
  const log=packetLogger(host,logger);let acquired=false;
- const engine=new PersistentTransport(host,{log,acquire:async signal=>{const release=await acquire(host,signal,()=>!signal.aborted,PRODUCTION_LIMITS,log);acquired=true;return release},fault:reason=>{try{suspendHost(host,'DEV189 '+reason)}finally{onFault(reason)}},closed:clean=>{if(!acquired)return;const p=paths(host),state=load(p.state);save(p.state,{...state,lastStart:Date.now()});log('DEV189 disconnect '+(clean?'graceful':'unconfirmed')+'; cooldown applies only to new connections')},update:onUpdate});
+ const engine=new PersistentTransport(host,{log,acquire:async signal=>{const release=await acquire(host,signal,()=>!signal.aborted,PRODUCTION_LIMITS,log);acquired=true;return release},fault:(reason,idle)=>{let eligible=false;try{eligible=reason==='unexpected TCP FIN'&&idle&&allowIdleFin?.()===true}catch{/* conservative hard latch */}try{suspendHost(host,'DEV189 '+reason,eligible)}finally{onFault(reason)}},closed:clean=>{if(!acquired)return;const p=paths(host),state=load(p.state);save(p.state,{...state,lastStart:Date.now()});log('DEV189 disconnect '+(clean?'graceful':'unconfirmed')+'; cooldown applies only to new connections')},update:onUpdate});
  persistentOwners.set(host,engine);return engine;
 }
 export async function detachPersistent(host:string,owner:PersistentTransport){if(persistentOwners.get(host)!==owner)return;try{await owner.close()}finally{if(persistentOwners.get(host)===owner)persistentOwners.delete(host)}}

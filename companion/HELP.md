@@ -1,4 +1,4 @@
-# GLD-80 — Companion module (0.1.194)
+# GLD-80 — Companion module (0.1.198)
 
 ## Connection
 
@@ -8,7 +8,7 @@ The module has no default console IP. Scene slots default to disabled until assi
 
 ## Scene buttons
 
-Assign scene numbers (1–500, 0 disables) and labels under Connection Settings. Optional dynamic labels accept a Companion variable such as `$(connection:variable)` and never change the scene number. Find **Smart Scene Slots** and **Scene Commands** under the scene workflow presets.
+Assign scene numbers (1–500, 0 disables) and labels under Connection Settings. Dynamic labels are now configured on the placed smart scene button: Feedbacks → **Operation progress — direct text and bar** → **Dynamic label (optional, recall mode)**. Enter a Companion variable such as `$(connection:variable)`. The upgrade script migrates previous connection-level templates to existing smart buttons with literal slot selections. New presets can inherit legacy saved templates. If a custom button was not migrated, paste its template manually. Blank/unavailable values use the static label; scene-edit modes use static labels for clarity. The `service_*_label` variables now report static labels. Find **Smart Scene Slots** and **Scene Commands** under the scene workflow presets.
 
 - **Recall:** press a scene slot. Green is the latest scene requested or reported, not independent confirmation of scene identity. No routine SYNCED suffix. Progress and exceptional warnings still appear.
 - **Copy:** press Copy, choose a source, toggle one or more destinations, then confirm the yellow Copy button. Store cancels. Selection never recalls.
@@ -28,8 +28,10 @@ Input and DCA names are read automatically when enabled. Use **Refresh Names** i
 Optional **Utilities → GLD Health — Connection status** key displays live connection/readback status. Pressing it requests a read-only refresh. No routine manual Sync All is necessary. A healthy status is not proof of a successful scene recall or complete Store state.
 
 - The module keeps one AH-Net TCP session with a negotiated UDP heartbeat. Normal scene/mixer operations have no per-operation cooldown. A new-session guard applies after shutdown/failure.
+- Initial MIDI connection retries continue at 5/10/20/40/60 seconds (60-second cap). A first idle disconnect retries after 35 seconds. Active-operation loss, repeated loss or recovery-record faults disable automatic reconnect; the connection status explains why and how to recover. Inspect the console and any pending writes before disabling/re-enabling the connection.
 - Red OFFLINE means MIDI is unavailable; AH-Net paused/degraded means protected communication needs attention. The physical console remains independent.
 - To inspect faults, use Companion logs and `~/.gld80-diagnostics/DEV182/`. Scene backups are in `~/.gld80-scene-backups/`.
+- **RECOVERY WAIT:** a classified idle AH-Net peer closure can recover after 60 seconds of stable MIDI and the 35-second session guard. Other faults, repeat losses within five minutes and old unclassified latches require inspection. No scene write or command is replayed.
 - **ADMIN — Recover protected AH-Net connection** requires an inspected stable console, MIDI healthy for 60 seconds and explicit `RECOVER`. It cannot clear pending scene-write recovery. Do not manually delete protection files.
 - **ADMIN — Restore saved scene backup (same Show only)** requires the backup ID, same Show, original slot and exact `RESTORE <scene> SAME SHOW` confirmation. It backs up the current scene first and independently verifies restoration. Protected/blank originals cannot be restored by this action.
 
@@ -44,3 +46,5 @@ Place **SET CROSSFADE DURATION | Select scenes, preset or custom** from Scene Wo
 In CUSTOM mode, slots one through five are minus 0.5s, the current draft duration, plus 0.5s, APPLY, and BACK. The draft starts at 5.0s, is bounded to 0–20s, and changes only in memory until APPLY. BACK returns to duration choices without dropping selected destinations or the draft. Copy/Store or the crossfade command cancel without writing; the selection timeout and disconnect/recall invalidation apply to custom mode too. Select a preset or press APPLY to update all chosen scenes; this never recalls them. Green FADE SET indicates byte-level verified readback, not an independent measurement of fade time. Press it to arm Undo, then press yellow CONFIRM UNDO. The dedicated Undo preset also works while the same-session verified journal is available. Failed batches stop; inspect the scenes/logs, and do not bypass pending-write protection.
 
 Five captured values from firmware 1.63 establish None, ~3s, ~5s, ~10s and 20s. The original approximate presets remain byte-identical. The additional 1s/15s presets and custom half-second settings are disabled by default (gray OPT-IN keys). Enable experimental crossfade durations in Connection Settings only for validation. They use a provisional whole-seconds/high-byte plus hundredths/low-byte encoding; exact timing has not been proven. Verify 0.5s and 1.5s, 1s and 15s on a disposable populated scene with PA isolated before using these new values in production. If the GLD displays a different value, undo or restore the scene, disable the experimental option, and report it. Each destination is preflight-read, fingerprint-checked before write, backed up, and independently verified across all scene chunks and recall filter. Only the two metadata bytes are edited; the established protocol transfers the full image. The persistent transport and existing Copy/Store/Undo safeguards are unchanged.
+
+The `gld_channel_catalog` variable contains the last verified 48 input names for the configured host. Check the timestamp and `gld_channel_names_status`; cached names are not live-state or routing verification.

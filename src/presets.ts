@@ -96,7 +96,7 @@ export function UpdatePresets(self: ModuleInstance): void {
         ...(['reading','storing','verifying','failed'] as const).map(phase=>({feedbackId:'service_store_target' as const,options:{slot:slot.id,phase},style:{text:`${phase==='failed'?'CHECK':phase==='reading'?'READING':phase.toUpperCase()}\n${label}`,color:WHITE,bgcolor:phase==='failed'?SCENE_UNVERIFIED:STORE}})),
         // DEV100: immediate last-scene indicator for the latest sent or mixer-reported scene.
         { feedbackId: 'service_button_active', options: { slot: slot.id }, style: { text: `${label}`, color: WHITE, bgcolor: SCENE_OBSERVED } },
-        {feedbackId:'operation_progress',options:{role:'slot',slot:slot.id}},
+        {feedbackId:'operation_progress',options:{role:'slot',slot:slot.id,dynamicLabel:self.config[`service_dynamic_${slot.id}`]??''}},
       ],
     }
     serviceIds.push(id)

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-const tests = ['public-config', 'dev190-polish', 'dev188-state', 'dev189-persistent', 'dev189-recovery', 'dev189-write-faults', 'dev189-ui', 'dev193-fade']
+const tests = ['public-config', 'catalog-metadata', 'review-reconnect', 'review-labels', 'dev190-polish', 'dev188-state', 'dev189-persistent', 'dev189-recovery', 'dev189-write-faults', 'dev189-ui', 'dev193-fade', 'dev196-recall-catalog', 'dev197-power-cycle', 'dev197-recovery-gates']
 for (const name of tests) {
   console.log(`\n--- ${name} ---`)
   const result = spawnSync(process.execPath, [fileURLToPath(new URL(`${name}.mjs`, import.meta.url))], { stdio: 'inherit', timeout: 120000 })

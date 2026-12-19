@@ -1,3 +1,4 @@
+import { resolvedSceneLabel } from './dynamic-labels.js'
 import { SERVICE_SLOTS, serviceSlotLabel } from './service-layout.js'
 import type ModuleInstance from './main.js'
 export type FeedbacksSchema = {
@@ -5,7 +6,7 @@ export type FeedbacksSchema = {
   scene_undo_state: {type:'advanced';options:Record<string,never>}
   mixer_health: {type:'advanced';options:Record<string,never>}
   mixer_offline: {type:'boolean';options:Record<string,never>}
-  operation_progress: {type:'advanced'; options:{role:string;slot:string}}
+  operation_progress: {type:'advanced'; options:{role:string;slot:string;dynamicLabel?:string}}
   mute_state: { type: 'boolean'; options: { kind: string; index: number; state: string } }
   scene_active: { type: 'boolean'; options: { scene: number } }
   scene_requested: { type: 'boolean'; options: { scene: number } }
@@ -79,13 +80,13 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
     scene_undo_state:{type:'advanced',name:'Scene — Undo availability / confirmation / result',affectedProperties:['text','bgcolor','color'],options:[],callback:()=>{const u=self.getUndoState();return {text:u.text,bgcolor:u.bgcolor,color:u.color}}},
     mixer_health:{type:'advanced',name:'GLD — Connection and mixer health',affectedProperties:['text','bgcolor','color'],options:[],callback:()=>{const h=self.getMixerHealth();return {text:`${h.title}\n${h.detail}`,bgcolor:h.color,color:0xffffff}}},
     mixer_offline:{type:'boolean',name:'GLD — Mixer offline',description:'MIDI TCP connection unavailable. Does not imply continuous AH-Net health while connected.',defaultStyle:{bgcolor:0x96333b,color:0xffffff},options:[],callback:()=>!self.isMixerOnline()},
-    operation_progress:{type:'advanced',name:'Operation progress — direct text and bar',affectedProperties:['text','imageBuffer','bgcolor','color','alignment','size'],options:[{type:'dropdown',id:'role',label:'Button role',default:'store',choices:[{id:'store',label:'Store Mixer'},{id:'fade',label:'Set Crossfade Duration'},{id:'copy',label:'Copy Scene'},{id:'slot',label:'Scene slot'},{id:'sync',label:'Sync All'},{id:'test',label:'Display test (read only)'}]},{type:'dropdown',id:'slot',label:'Scene slot',default:'walkIn',choices:SERVICE_SLOTS.map(x=>({id:x.id,label:serviceSlotLabel(self.config,x.id)}))}],callback:e=>{
+    operation_progress:{type:'advanced',name:'Operation progress — direct text and bar',affectedProperties:['text','imageBuffer','bgcolor','color','alignment','size'],options:[{type:'dropdown',id:'role',label:'Button role',default:'store',choices:[{id:'store',label:'Store Mixer'},{id:'fade',label:'Set Crossfade Duration'},{id:'copy',label:'Copy Scene'},{id:'slot',label:'Scene slot'},{id:'sync',label:'Sync All'},{id:'test',label:'Display test (read only)'}]},{type:'dropdown',id:'slot',label:'Scene slot',default:'walkIn',choices:SERVICE_SLOTS.map(x=>({id:x.id,label:serviceSlotLabel(self.config,x.id)}))},{type:'textinput',id:'dynamicLabel',label:'Dynamic label (optional, recall mode)',default:'',useVariables:true}],callback:e=>{
       const role=String(e.options.role),slot=SERVICE_SLOTS.find(x=>x.id===String(e.options.slot));const phase=self.getServiceStorePhase();const mode=self.getServiceMode();
       const fade=self.getFadeButtonStyle?.(role,slot?.id);if(fade){
         if(role==='fade'&&mode==='recall'&&fade.text==='SET CROSSFADE\nDURATION')return {...fade,text:'SET\nCROSSFADE\nDURATION',alignment:'center:bottom',size:e.image&&e.image.height>=32?Math.max(6,Math.floor(Math.min(e.image.width,e.image.height)*0.16)):'auto',...commandIcon(e.image,'fade',fade.bgcolor)};
         return {...fade,alignment:'center:center',size:'auto'};
       }
-      const number=slot?self.getServiceScene(slot.id):0;const label=slot?(self.getServiceSlotDisplayLabel?.(slot.id)??serviceSlotLabel(self.config,slot.id)):'SCENE';const slotTitle=slot&&mode!=='recall'?`${label}\n#${number||'—'}`:label;
+      const number=slot?self.getServiceScene(slot.id):0;const staticLabel=slot?serviceSlotLabel(self.config,slot.id):'SCENE';const label=role==='slot'&&mode==='recall'?resolvedSceneLabel(e.options.dynamicLabel,staticLabel):staticLabel;const slotTitle=slot&&mode!=='recall'?`${label}\n#${number||'—'}`:label;
       if(role!=='test'&&typeof self.isMixerOnline==='function'&&!self.isMixerOnline()&&mode!=='store_failed'&&mode!=='copy_failed'&&!['reading','storing','verifying'].includes(phase)&&self.getCopyStatus().status!=='running')return {text:`${role==='slot'?slotTitle:role==='copy'?'COPY':role==='store'?'STORE':'SYNC'}\nOFFLINE`,bgcolor:0x96333b,color:0xffffff}
       if((role==='copy'||role==='store')&&self.sceneWritesPaused())return {text:role.toUpperCase()+'\nPAUSED',bgcolor:0x383838,color:0xbababa};
       if(role==='sync'&&!self.config.protectedReadback)return {text:'SYNC\nOFF',bgcolor:0x383838,color:0xbababa};

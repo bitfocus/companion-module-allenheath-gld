@@ -1,15 +1,14 @@
 import { FADE_PRESETS, FADE_CUSTOM_INDEX, FADE_CUSTOM_KEYS, CUSTOM_FADE_DEFAULT, CUSTOM_FADE_MAX, customFade, adjustFade, type FadeChoice, protectedFadeBatch } from './scene-fade.js'
 import { protectedStore } from './protected-store.js'
 import { protectedCopy, protectedCopyBatch, protectedUndo, protectedTransfer, pendingSceneWrite }  from './protected-scene-write.js'
-import { protectedReader, protectedSceneReader, suspendHost, protectionDelay, protectedState, clearProtectedFault, MIXER_LIMITS, attachPersistent, detachPersistent, persistentHealthy, persistentCoverage } from './protected-read.js'
-import { resolveDynamicLabels } from './dynamic-labels.js'
+import { protectedReader, protectedSceneReader, suspendHost, protectionDelay, protectedState, clearProtectedFault, recoverableIdleFault, MIXER_LIMITS, attachPersistent, detachPersistent, persistentHealthy, persistentCoverage } from './protected-read.js'
 import { saveSceneBackup, loadSceneBackup, backupDirectory, sceneFingerprint, type SceneImage, type BeforeSceneWrite } from './scene-backup.js'
 import {type StoreBatchCallbacks} from './batch-store.js'
 import {parseEvidenceChannels,routingEvidenceFields,routingEvidenceReport,readEvidenceScene,collectEvidence} from './routing-evidence.js'
 import {createFastSync, syncPlan, targetedField, fieldKey, validSyncValue, type SyncField, type SyncKind} from './fast-sync.js'
 import { storeSnapshotObjects } from './full-snapshot.js'
 import { readProcessingWithRecovery, processingObjects, auditProcessing } from './processing.js'
-import { channelNamePlan, channelNameValues } from './channel-names.js'
+import { channelNamePlan, channelNameValues, channelCatalog, CHANNEL_CATALOG_UNAVAILABLE } from './channel-names.js'
 import { SERVICE_SLOTS, serviceSlotLabel, validServiceScene, createStoreMovementGuard, type ServiceSlotId } from './service-layout.js'
 import { validateStandaloneDestination, inspectPreviousStore59, probeLiveSceneRead, probeEditorRegisteredLiveScene, probeLiveAfterVerifiedStoredScene, readStoredSceneDiagnostic, auditSavedSceneRecords } from './scene-operations.js'
 
@@ -71,44 +70,45 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
   private channelNamesStatus='NOT READ'
   getChannelDisplayLabel(kind:'input'|'dca',index:number):string {return this.channelLabels[`${kind}_${index}_label`]??`${kind==='input'?'CH':'DCA'} ${index}`}
   getChannelNamesStatus():string {return this.channelNamesStatus}
+  // Catalog is metadata, not an authorization for mixer commands. Retain only
+  // previously validated names from this exact host, with their original timestamp.
+  private verifiedCatalog?: {host:string;json:string}
   private publishChannelNames(status:string,values?:Record<string,string>):void {
+    const host=this.config?.host;
+    if(this.verifiedCatalog&&this.verifiedCatalog.host!==host){
+      this.verifiedCatalog=undefined;this.channelLabels={};this.namesPublished=false;values={...channelNameValues(),...values};
+    }
     this.channelNamesStatus=status;
-    if(values)this.channelLabels=values;
-    this.setVariableValues({...values,gld_channel_names_status:status});
+    if(values)this.channelLabels={...this.channelLabels,...values};
+    const fresh=channelCatalog(host,status,values);
+    if(host&&fresh!==CHANNEL_CATALOG_UNAVAILABLE)this.verifiedCatalog={host,json:fresh};
+    this.setVariableValues({...values,gld_channel_names_status:status,gld_channel_catalog:this.verifiedCatalog?.json??CHANNEL_CATALOG_UNAVAILABLE});
     this.checkFeedbacks('channel_display');
   }
-  private dynamicLabels:Partial<Record<ServiceSlotId,string>>={}
-  private dynamicLabelTimer?:ReturnType<typeof setTimeout>
-  private dynamicLabelAbort?:AbortController
-  getServiceSlotDisplayLabel(slot:ServiceSlotId):string {return this.dynamicLabels?.[slot]??serviceSlotLabel(this.config,slot)}
-  private stopDynamicLabels():void {
-    if(this.dynamicLabelTimer)clearTimeout(this.dynamicLabelTimer);this.dynamicLabelTimer=undefined;
-    this.dynamicLabelAbort?.abort();this.dynamicLabelAbort=undefined;this.dynamicLabels={}
+  private acceptChannelNames(raw:ReadonlyMap<string,ReadonlyMap<number,Buffer>>):void {
+    // A DCA label problem must not discard all 48 verified inputs.
+    this.namesReadThisConnection=true;
+    try {
+      this.publishChannelNames('64/64 READ',channelNameValues(raw));this.namesPublished=true;
+      this.log('info','DEV196 CHANNEL NAMES READ OK inputs=48/48 dcas=16/16');
+    } catch(e) {
+      try {
+        const inputs=channelNameValues(raw,true);
+        this.publishChannelNames('48/48 INPUTS READ',inputs);this.namesPublished=true;
+        this.log('warn','DEV196 DCA name data incomplete; verified input catalog published: '+String(e));
+      } catch(inputError) {
+        this.publishChannelNames('DATA INVALID — cached labels retained');
+        this.log('warn','DEV196 input name validation: '+String(inputError)+'; no automatic network retry');
+      }
+    }
   }
-  private startDynamicLabels():void {
-    this.stopDynamicLabels();this.publishServiceLabels();
-    const config=this.config;if(!SERVICE_SLOTS.some(s=>config[`service_dynamic_${s.id}`]))return;
-    const controller=new AbortController();this.dynamicLabelAbort=controller;
-    const tick=async()=>{
-      if(controller.signal.aborted||this.stopping||this.config!==config)return;
-      try{
-        if(this.serviceMode==='recall'&&!this.sceneWriteBusy&&!this.undoUntil){
-          const values=await resolveDynamicLabels(config,controller.signal);
-          if(!controller.signal.aborted&&!this.stopping&&this.config===config&&this.serviceMode==='recall'&&!this.sceneWriteBusy&&!this.undoUntil){
-            const changed=SERVICE_SLOTS.some(s=>this.getServiceSlotDisplayLabel(s.id)!==values[s.id]);
-            this.dynamicLabels=values;if(changed){this.publishServiceLabels();this.checkFeedbacks('operation_progress')}
-          }
-        }
-      }catch{/* display only; never interfere with mixer operations */}
-      finally{if(!controller.signal.aborted&&!this.stopping&&this.config===config){this.dynamicLabelTimer=setTimeout(()=>void tick(),2000);this.dynamicLabelTimer.unref?.()}}
-    };void tick()
-  }
+  getServiceSlotDisplayLabel(slot:ServiceSlotId):string {return serviceSlotLabel(this.config,slot)}
   private publishServiceLabels():void {
     this.setVariableValues(Object.fromEntries(SERVICE_SLOTS.map(s=>[`service_${s.id}_label`,this.getServiceSlotDisplayLabel(s.id)])))
   }
   private invalidateChannelNames():void {
     this.nameReadSession?.close();this.pendingNames=false;
-    if(this.namesPublished)this.publishChannelNames('CACHED — not refreshed for this scene');else this.publishChannelNames('NOT READ');
+    if(this.namesPublished||(this.verifiedCatalog&&this.verifiedCatalog.host===this.config?.host))this.publishChannelNames('CACHED — not refreshed for this scene');else this.publishChannelNames('NOT READ');
   }
   private pendingNames=false
   private namesReadThisConnection=false
@@ -131,12 +131,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     try {
       const result=await session.readMany(channelNamePlan(),valid,()=>{});
       if(!valid())return;
-      this.namesReadThisConnection=true;
-      let values:Record<string,string>;try{values=channelNameValues(result.values)}catch(e){this.publishChannelNames('DATA INVALID — cached labels retained');this.log('warn',`DEV185 channel name data invalid: ${String(e)}; no network retry`);return}
-      this.namesReadThisConnection=true;this.namesPublished=true;this.publishChannelNames('64/64 READ',values);
-      this.log('info','DEV185 CHANNEL NAMES READ OK inputs=48/48 dcas=16/16; read only');
+      this.acceptChannelNames(result.values);
     } catch(e) {
-      if(valid()){this.publishChannelNames('READ FAILED — cached labels retained');this.ahnetLocked=true;this.invalidateDerivedState();this.log('warn',`DEV185 CHANNEL NAMES READ FAILED: ${String(e)}; AH-Net paused`)}
+      if(valid()){this.publishChannelNames('READ FAILED — cached labels retained');this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.log('warn',`DEV185 CHANNEL NAMES READ FAILED: ${String(e)}; AH-Net paused`)}
     } finally {
       session.close();if(this.nameReadSession===session){this.nameReadSession=undefined;this.ahnetRunning=false;this.wakeReadScheduler()}
     }
@@ -1385,9 +1382,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     if(!this.isMixerOnline()) return {title:'GLD OFFLINE',detail:'No MIDI link',color:0x96333b}
     if(!this.config?.protectedReadback)return {title:'GLD MIDI ONLY',detail:'AH-Net disabled',color:0x79562c}
     try{if(pendingSceneWrite(this.config.host)&&!this.sceneWriteBusy)return {title:'GLD CHECK SCENE',detail:'Unverified scene write',color:0x96333b}}catch{return {title:'GLD CHECK SCENE',detail:'Recovery record unreadable',color:0x96333b}}
-    if(this.ahnetLocked)return {title:'GLD DEGRADED',detail:'AH-Net paused',color:0x79562c}
+    if(this.ahnetLocked)return this.syncLabel==='RECOVERY WAIT'?{title:'GLD WAITING',detail:'Idle connection recovery',color:0x79562c}:{title:'GLD DEGRADED',detail:'AH-Net paused',color:0x79562c}
     if(this.sceneWriteBusy||this.serviceMode==='store_running') return {title:'GLD BUSY',detail:'Scene write',color:0x79562c}
-    if(this.syncLabel?.startsWith('SYNC ')&&!['SYNC FAILED','SYNC PAUSED','SYNC RETRY'].includes(this.syncLabel)) return {title:'GLD SYNC',detail:this.syncLabel.replace('SYNC ',''),color:0x245e91}
+    if(this.syncLabel?.startsWith('SYNC ')&&!['SYNC FAILED','SYNC PAUSED','SYNC RETRY','SYNC DISABLED'].includes(this.syncLabel)) return {title:'GLD SYNC',detail:this.syncLabel.replace('SYNC ',''),color:0x245e91}
     if(this.unverifiedTargets.size||this.stripPending().size||this.muteWriteAt.size)return {title:'GLD CHECK',detail:(this.expiredInputs.size||[...this.stripPending().values()].some(p=>p.expired))?'Unverified fader position':'Command verification pending',color:0x79562c}
     if(this.syncLabel==='SYNCED'&&this.lastFullSyncAt) {
       const age=Math.max(0,Math.floor((Date.now()-this.lastFullSyncAt)/1000))
@@ -1402,19 +1399,64 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
   }
   requestHealthRefresh():void {
     if(!this.isMixerOnline()||!this.config.protectedReadback||!this.config.enableExperimentalRead||!this.config.confirmExperimentalRead||this.ahnetLocked){this.log('warn','DEV166 health refresh unavailable: offline, disabled, or locked');return}
-    if(this.sceneWriteBusy||this.serviceMode==='store_running'||this.ahnetRunning){this.log('info','DEV166 health refresh ignored during active read/write');return}
     this.queueSceneRefresh(250)
   }
   logProductionSummary(reason='manual'):void {
     const p=this.productionStats(); const uptimeMs=p.uptimeMs+(p.connectedAt?Date.now()-p.connectedAt:0)
     this.log('info',`DEV166 HEALTH ${reason} ${JSON.stringify({...p,connectedAt:undefined,uptimeMs,faderCurrentlyUnverified:(this.unverifiedTargets?.size??0)+this.stripPending().size,meanFullSyncMs:p.syncFull?Math.round(p.syncMs/p.syncFull):null})}`)
   }
+  // Only an established, truly idle peer FIN can be auto-recoverable.
+  // The transport marks it durably; legacy and other faults must remain manual.
+  private recoveryRunning=false
+  private autoRecoveryAttemptKey=''
+  private nextAutoRecoveryCheck=0
+  private readonly autoRecoveryStableMs=60000
+  private autoRecoveryEnabled():boolean {
+    return !!(this.config?.protectedReadback&&this.config.autoConnectReadback&&this.config.enableExperimentalRead&&this.config.confirmExperimentalRead);
+  }
+  private idleRecoveryState():ReturnType<typeof protectedState>|undefined {
+    if(!this.autoRecoveryEnabled())return;
+    try{const host=this.config.host,state=protectedState(host);if(recoverableIdleFault(state)&&!pendingSceneWrite(host)&&this.autoRecoveryAttemptKey!==host+':'+state.idleRecoveryAt)return state}catch{/* unreadable recovery data is not eligible */}
+    return;
+  }
+  private protectedPauseLabel():string {return this.recoveryRunning||this.idleRecoveryState()?'RECOVERY WAIT':'AH-NET PAUSED'}
+  private recoveryReady():boolean {
+    return !!(this.config?.protectedReadback&&this.isMixerOnline()&&!this.sceneWriteBusy&&!this.ahnetRunning&&!this.liveProbeBusy&&!this.muteCommandTokens.size&&this.serviceMode==='recall');
+  }
+  private async maybeAutoRecover():Promise<void> {
+    const now=Date.now();
+    if(!this.ahnetLocked||this.recoveryRunning||!this.recoveryReady()||now<this.nextAutoRecoveryCheck)return;
+    this.nextAutoRecoveryCheck=now+2000;
+    const state=this.idleRecoveryState();
+    if(!state||state.idleRecoveryAt===undefined||now-Math.max(state.idleRecoveryAt,this.productionStats().connectedAt)<this.autoRecoveryStableMs)return;
+    const host=this.config.host;this.autoRecoveryAttemptKey=host+':'+state.idleRecoveryAt;
+    await this.performProtectedRecovery(state.fault!,state.idleRecoveryAt);
+  }
+  private async performProtectedRecovery(expected:string,automaticIdleAt?:number):Promise<void> {
+    if(this.recoveryRunning)return;this.recoveryRunning=true;
+    const config=this.config,host=config.host,socket=this.socket;
+    const valid=()=>this.config===config&&this.socket===socket&&this.recoveryReady()&&!pendingSceneWrite(host);
+    let cleared=false;
+    try {
+      if(!valid())throw new Error('Recovery invalidated or scene write pending');
+      await this.closePersistent();if(!valid())throw new Error('Recovery invalidated after transport close');
+      clearProtectedFault(host,expected,valid,automaticIdleAt);cleared=true;
+      this.openPersistentOwner(host);this.ahnetLocked=false;if(automaticIdleAt===undefined)this.lastEstablishedLoss=0;
+      this.namesReadThisConnection=false;this.invalidateDerivedState();
+      this.publishSyncLabel('RECOVERY QUEUED');
+      this.log('warn',`DEV197 ${automaticIdleAt===undefined?'explicit':'automatic idle FIN'} recovery: ${expected}; full cooldown retained, no automatic scene write or command replay`);
+      this.queueSceneRefresh(35000);this.publishHealth();
+    } catch(e) {
+      // If re-opening failed after the durable clear, require inspection rather than repeatedly attempting an owner.
+      if(cleared&&this.config===config){this.ahnetLocked=true;try{suspendHost(host,'DEV197 recovery setup failed: '+String(e))}catch{/* preserve local block */}}
+      this.log('warn','DEV197 recovery blocked: '+String(e));
+      if(this.config===config&&this.isMixerOnline())this.publishSyncLabel('AH-NET PAUSED');
+    } finally {this.recoveryRunning=false;this.publishHealth()}
+  }
   async recoverProtection(confirmation:string):Promise<void> {
-    if(confirmation.trim()!=='RECOVER'||!this.config.protectedReadback||!this.isMixerOnline()||this.sceneWriteBusy||this.ahnetRunning||this.liveProbeBusy||this.serviceMode!=='recall'||Date.now()-this.productionStats().connectedAt<60000){this.log('warn','DEV188 recovery blocked: type RECOVER, ensure console stable and MIDI connected 60s, finish operations');return}
+    if(confirmation.trim()!=='RECOVER'||this.recoveryRunning||!this.recoveryReady()||Date.now()-this.productionStats().connectedAt<60000){this.log('warn','DEV188 recovery blocked: type RECOVER, ensure console stable and MIDI connected 60s, finish operations');return}
     try{const host=this.config.host,state=protectedState(host);if(pendingSceneWrite(host))throw new Error('Unverified scene write; inspect saved scene and recovery record first');if(!state.fault){this.log('info','DEV188 no persistent fault to clear');return}if(state.fault.includes('write not independently verified'))throw new Error('Scene write fault requires manual inspection')
-      const config=this.config;await this.closePersistent();if(this.config!==config||!this.isMixerOnline())throw new Error('Recovery invalidated');
-      clearProtectedFault(host,state.fault,()=>this.isMixerOnline()&&!this.sceneWriteBusy&&!this.ahnetRunning&&!pendingSceneWrite(host));
-      this.openPersistentOwner(host);this.ahnetLocked=false;this.lastEstablishedLoss=0;this.invalidateDerivedState();this.publishSyncLabel('RECOVERY QUEUED');this.log('warn','DEV188 explicit recovery: '+state.fault+'; full cooldown retained, no automatic write');this.queueSceneRefresh(35000);this.publishHealth()
+      await this.performProtectedRecovery(state.fault);
     }catch(e){this.log('warn','DEV188 recovery blocked: '+String(e))}
   }
   private closeProductionConnection(reason:string):void { const p=this.productionStats(); if(p.connectedAt){p.uptimeMs+=Date.now()-p.connectedAt;p.connectedAt=0;if(reason==='disconnect')p.disconnects++;this.logProductionSummary(reason)} }
@@ -1508,7 +1550,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     this.updateFeedbacks()
     this.updatePresets()
     this.updateVariableDefinitions()
-    this.startDynamicLabels()
+    this.publishServiceLabels()
     this.publishUndo();this.connect()
   }
 
@@ -1527,6 +1569,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
       this.setVariableValues({[`input_${channel}_status`]:'stale',[`input_${channel}_midi_preview`]:'stale',[`input_${channel}_midi_difference`]:'unknown'});this.ahnetReadingTimes.delete(channel)
     }
     for(const [key,observation] of this.observedStripMidi)if(observation.source==='AH-Net'&&!this.persistentLive()&&now-observation.at>=OBSERVED_STATE_MS){this.observedStripMidi.delete(key);this.confirmedDcaPositions.delete(key)}
+    if(this.ahnetLocked)void this.maybeAutoRecover();
+    // Re-arm only existing queued work if a busy transition consumed its timer.
+    if(!this.sceneRefreshTimer&&(this.pendingFull||this.pendingNames||this.pendingFields.size))this.wakeReadScheduler();
     this.publishHealth()
     if(this.isMixerOnline()&&now-this.lastSummaryAt>=1800000){this.lastSummaryAt=now;this.logProductionSummary('periodic')}
   }
@@ -1581,7 +1626,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     this.sceneReadSession?.close()
     this.invalidateChannelNames()
     if(this.activeFastSync){this.productionStats().syncCancelled++;this.activeFastSync.cancel();this.activeFastSync=undefined;this.log('info','DEV139 obsolete read-only synchronization cancelled')}
-    this.publishSyncLabel('NOT SYNCED')
+    this.publishSyncLabel(this.ahnetLocked?this.protectedPauseLabel():!this.config?.protectedReadback?'MIDI ONLY':'NOT SYNCED')
     this.initializedFaders.clear()
     this.syncedDb.clear()
     this.relativeTargets.clear()
@@ -1648,22 +1693,27 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
   private async closePersistent():Promise<void>{
     this.storeWarmup?.abort();this.storeWarmup=undefined;
     const owner=this.persistentOwner;this.persistentOwner=undefined;
-    if(owner){const old=this.persistentCloseJob;this.persistentCloseJob=old.then(()=>detachPersistent(owner.host,owner.engine)).catch(e=>this.log('warn','DEV189 close '+String(e)))}
+    if(owner){
+      // Mark this as a deliberate close synchronously, before a peer FIN can
+      // be delivered for a board shutdown whose MIDI link closed first.
+      const old=this.persistentCloseJob;const closing=owner.engine.close().catch(e=>this.log('warn','DEV197 intentional close '+String(e)));
+      this.persistentCloseJob=old.then(()=>closing).then(()=>detachPersistent(owner.host,owner.engine)).catch(e=>this.log('warn','DEV189 close '+String(e)));
+    }
     await this.persistentCloseJob;
   }
   private openPersistentOwner(host:string):void{
     if(!this.config.protectedReadback)return;
     const config=this.config;let engine:ReturnType<typeof attachPersistent>;const syncFields=new Map(syncPlan(Array.from({length:48},(_,i)=>i+1),!!config.enableMixMixerReadback,config.mainMixIndex??0,config.subMixIndex??0).map(f=>[`${f.name}:${f.parameter}`,f]));const nameFields=new Set(channelNamePlan().flatMap(o=>o.fields.map(f=>`${o.name}:${f.parameter}`)));
     engine=attachPersistent(host,m=>this.log(m.includes('VALUE NOT AVAILABLE')?'warn':'debug',m),reason=>{
-      if(this.persistentOwner?.engine!==engine)return;this.storeWarmup?.abort();this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.log('error','DEV189 persistent AH-Net fault: '+reason+'; MIDI remains independent; no automatic write retry');this.publishHealth();
+      if(this.persistentOwner?.engine!==engine)return;this.storeWarmup?.abort();this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel(this.protectedPauseLabel());this.log('warn','DEV197 persistent AH-Net fault: '+reason+'; '+(this.syncLabel==='RECOVERY WAIT'?'eligible idle FIN; wait for stable MIDI':'manual recovery required')+'; no automatic write retry');this.publishHealth();
     },(name,p,value,at,changed)=>{
       if(this.persistentOwner?.engine!==engine||this.config!==config||!this.isMixerOnline()||this.ahnetLocked)return;
       if(changed)this.noteStoreMovement('AH-Net '+name+' '+p.toString(16));
       // Do not re-authorize a pre-recall snapshot while the console is still settling.
       if(this.pendingFull||this.readNotBefore>Date.now())return;
       const f=syncFields.get(`${name}:${p}`);if(f){this.applyVerifiedField(f,validSyncValue(f,value)?value.readUIntBE(0,f.width):undefined,at);return}
-      if(changed&&this.namesPublished&&config.autoChannelNames&&nameFields.has(`${name}:${p}`)){this.pendingNames=true;this.wakeReadScheduler()}
-    });this.persistentOwner={host,engine};
+      if(changed&&this.namesReadThisConnection&&config.autoChannelNames&&nameFields.has(`${name}:${p}`)){this.pendingNames=true;this.wakeReadScheduler()}
+    },()=>this.persistentOwner?.engine===engine&&this.config===config&&!this.stopping&&!this.recoveryRunning&&!this.sceneWriteBusy&&!this.ahnetRunning&&!this.liveProbeBusy&&!this.muteCommandTokens.size&&this.serviceMode==='recall'&&!pendingSceneWrite(host));this.persistentOwner={host,engine};
   }
   // Warm only the mapped Store fields, one bounded group at a time. This is a
   // one-time subscription setup, not polling. Operator transactions run between groups.
@@ -1688,7 +1738,10 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     if(this.stopping)return;const generation=++this.connectGeneration;
     if(this.reconnectTimer){clearTimeout(this.reconnectTimer);this.reconnectTimer=undefined}
     this.closeProductionConnection('connection reset');this.finishStoreWatch('connection reset');this.stopAllFaderHolds();
-    this.resetMidiState();this.namesReadThisConnection=false;this.namesPublished=false;this.publishChannelNames('NOT READ',channelNameValues());await this.closePersistent();await this.closeMidi();if(this.stopping||generation!==this.connectGeneration)return;
+    this.resetMidiState();this.namesReadThisConnection=false;
+    if(this.verifiedCatalog?.host===this.config.host){this.publishChannelNames('CACHED — awaiting connection refresh');}
+    else{this.namesPublished=false;this.publishChannelNames('NOT READ',channelNameValues());}
+    await this.closePersistent();await this.closeMidi();if(this.stopping||generation!==this.connectGeneration)return;
     const host=this.config.host,port=Number(this.config.port)||51325;
     if(!net.isIPv4(host)){this.updateStatus(InstanceStatus.BadConfig,'Enter the mixer IPv4 address');this.setVariableValues({gld_connection_state:'not configured',gld_sync_state:'not synchronized'});return}
     try{this.openPersistentOwner(host)}catch(e){this.ahnetLocked=true;this.log('error','DEV189 persistent owner unavailable '+String(e))}
@@ -1700,22 +1753,29 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     socket.on('connect',()=>{if(this.socket!==socket||this.stopping)return;established=true;socket.setTimeout(0);this.reconnectFailures=0;
       const stats=this.productionStats();stats.connectedAt=Date.now();stats.connections++;this.lastSummaryAt=Date.now();try{this.ahnetLocked=(!!this.config.protectedReadback&&!this.persistentOwner)||!!protectedState(host).fault||!!pendingSceneWrite(host)}catch{this.ahnetLocked=true}this.publishHealth();
       this.updateStatus(InstanceStatus.Ok);this.setVariableValues({gld_connection_state:'connected',gld_sync_state:'not synchronized'});this.log('info',`DEV186 MIDI CONNECTED ${host}:${port}; local=${socket.localAddress}:${socket.localPort}; remote=${socket.remoteAddress}:${socket.remotePort}; AH-Net ${this.config.protectedReadback?'protected':'OFF'}`);
+      if(this.ahnetLocked)this.publishSyncLabel(this.protectedPauseLabel());
       if(this.config.protectedReadback&&this.config.autoConnectReadback&&this.config.enableExperimentalRead&&this.config.confirmExperimentalRead){this.log('info','DEV182 startup read queued after 15s');this.queueSceneRefresh(15000)}
+      else if(this.config.autoChannelNames&&this.canScheduleReads()){this.queueChannelNames()}
     });
     socket.on('timeout',()=>socket.destroy(new Error('GLD connection timed out')));
     socket.on('error',err=>this.log('warn',`DEV182 MIDI ERROR ${err.message}`));
     socket.on('close',()=>{if(this.socket!==socket||this.stopping)return;
       const active=this.sceneWriteBusy||this.ahnetRunning||this.liveProbeBusy;const repeated=this.lastEstablishedLoss>0&&Date.now()-this.lastEstablishedLoss<300000;
-      this.invalidateUndo();this.closeProductionConnection('disconnect');void this.closePersistent();this.resetMidiState();this.publishSyncLabel('OFFLINE');this.updateStatus(InstanceStatus.ConnectionFailure);this.setVariableValues({gld_connection_state:'disconnected',gld_sync_state:'not synchronized'});
+      this.invalidateUndo();this.closeProductionConnection('disconnect');void this.closePersistent();this.resetMidiState();this.publishSyncLabel('OFFLINE');this.setVariableValues({gld_connection_state:'disconnected',gld_sync_state:'not synchronized'});
       if(established){this.lastEstablishedLoss=Date.now();
-        if(active||repeated){this.ahnetLocked=true;try{suspendHost(host,active?'unexpected established MIDI disconnect during active operation':'repeated established MIDI disconnect')}catch(e){this.log('warn','DEV188 persistent latch unavailable '+String(e))}this.log('warn','DEV188 CIRCUIT_BREAKER: MIDI loss during operation or repeated loss; no automatic reconnect');return}
-        try{if(protectedState(host).fault||pendingSceneWrite(host)){this.log('warn','DEV188 reconnect blocked: existing protection or unverified scene');return}}catch(e){this.log('warn','DEV188 reconnect blocked: '+String(e));return}
+        if(active||repeated){this.ahnetLocked=true;try{suspendHost(host,active?'unexpected established MIDI disconnect during active operation':'repeated established MIDI disconnect')}catch(e){this.log('warn','DEV188 persistent latch unavailable '+String(e))}this.log('warn','DEV188 CIRCUIT_BREAKER: MIDI loss during operation or repeated loss; no automatic reconnect');this.updateStatus(InstanceStatus.ConnectionFailure,'Automatic reconnect disabled: '+(active?'connection lost during an active operation':'repeated disconnects')+'. Inspect the mixer and any pending scene writes, then disable and re-enable this connection. For a safe readback-only latch, use the ADMIN recovery action after 60 seconds of stable MIDI; pending scene writes require inspection.');return}
+        try{const state=protectedState(host);if(pendingSceneWrite(host)||(state.fault&&!recoverableIdleFault(state))){this.log('warn','DEV188 reconnect blocked: existing protection or unverified scene');this.updateStatus(InstanceStatus.ConnectionFailure,'Automatic reconnect disabled by scene/readback protection. Inspect the mixer and recovery records (see Help), then disable and re-enable this connection. For a safe readback-only latch, use the ADMIN recovery action after 60 seconds of stable MIDI; pending scene writes require inspection.');return}}catch(e){this.log('warn','DEV188 reconnect blocked: '+String(e));this.updateStatus(InstanceStatus.ConnectionFailure,'Automatic reconnect disabled: recovery records could not be read. Inspect logs and recovery files before restarting the connection.');return}
         this.log('warn','DEV188 idle MIDI disconnect: one cautious reconnect after 35 seconds; mixer cache invalidated');
+        this.updateStatus(InstanceStatus.ConnectionFailure,'Mixer disconnected; retrying in 35 seconds.');
         this.reconnectTimer=setTimeout(()=>{this.reconnectTimer=undefined;if(!this.stopping&&this.socket===socket)void this.connect()},35000);return;
       }
-      // Only initial connection refusals retry, at 5/10/20/40/60s; no AH-Net during startup.
-      if(this.reconnectFailures>=5){this.log('warn','DEV182 initial connect retry limit reached; inspect and restart instance');return}
-      const delay=Math.min(60000,5000*2**this.reconnectFailures++);this.log('info',`DEV182 initial MIDI connect retry in ${delay}ms`);this.reconnectTimer=setTimeout(()=>{this.reconnectTimer=undefined;if(!this.stopping&&this.socket===socket)void this.connect()},delay);
+      // Refused/timed-out MIDI connections are not established-session faults.
+      // Cap the exponent as well as the delay, so indefinite retries cannot overflow.
+      const delay=Math.min(60000,5000*2**this.reconnectFailures);
+      this.reconnectFailures=Math.min(4,this.reconnectFailures+1);
+      this.updateStatus(InstanceStatus.ConnectionFailure,`Mixer unavailable; retrying in ${delay/1000} seconds (up to 60 seconds between attempts).`);
+      this.log('info',`Initial MIDI connect retry in ${delay}ms`);
+      this.reconnectTimer=setTimeout(()=>{this.reconnectTimer=undefined;if(!this.stopping&&this.socket===socket)void this.connect()},delay);
     });
     try{socket.connect(port,host)}catch(e){socket.destroy(e instanceof Error?e:new Error(String(e)))}
   }
@@ -1814,7 +1874,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     // The locally initiated recall must also schedule its own read-only refresh.
     if (this.config.autoSceneReadback && this.config.enableExperimentalRead && this.config.confirmExperimentalRead) {
       this.queueSceneRefresh(this.recallSettleMs())
-    }
+    }else if(!this.ahnetLocked&&this.config.protectedReadback){this.publishSyncLabel('AUTO SYNC OFF')}
 
     this.productionStats().recalls++
     this.log(
@@ -2196,7 +2256,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
         if (this.config.autoSceneReadback && this.config.enableExperimentalRead && this.config.confirmExperimentalRead) {
           this.log('info', `Scene readback queued (opt-in, read-only, ${this.recallSettleMs()}ms debounce)`)
           this.queueSceneRefresh(this.recallSettleMs())
-        }
+        }else if(!this.ahnetLocked&&this.config.protectedReadback){this.publishSyncLabel('AUTO SYNC OFF')}
         continue
       }
 
@@ -2664,13 +2724,17 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     this.pendingFields.set(key,f);this.log('info',`DEV185 targeted read queued ${key}; no command replay`);this.wakeReadScheduler();
   }
   private queueSceneRefresh(delayMs:number,_preserveLabel=false):void {
-    if(!this.canScheduleReads())return;
-    this.pendingFull=true;this.readNotBefore=Math.max(this.readNotBefore,Date.now()+delayMs);this.wakeReadScheduler();
+    if(!this.canScheduleReads()){
+      this.publishSyncLabel(this.ahnetLocked?this.protectedPauseLabel():!this.config?.protectedReadback?'MIDI ONLY':!this.isMixerOnline()?'OFFLINE':'SYNC DISABLED');return;
+    }
+    this.pendingFull=true;this.readNotBefore=Math.max(this.readNotBefore,Date.now()+delayMs);
+    if(!this.ahnetRunning||!/^SYNC \d+%$/.test(this.syncLabel))this.publishSyncLabel('SYNC QUEUED');
+    this.wakeReadScheduler();
   }
   private wakeReadScheduler():void {
     if(this.sceneRefreshTimer){clearTimeout(this.sceneRefreshTimer);this.sceneRefreshTimer=undefined}
-    if(!this.canScheduleReads()){if(this.ahnetLocked){this.pendingFields.clear();this.pendingFull=false;this.pendingNames=false}return}
-    if(!this.pendingFull&&!this.pendingFields.size&&!this.pendingNames)return;
+    if(!this.canScheduleReads()){if(this.ahnetLocked){this.pendingFields.clear();this.pendingFull=false;this.pendingNames=false;this.publishSyncLabel(this.protectedPauseLabel())}return}
+    if(!this.pendingFull&&!this.pendingFields.size&&(!this.pendingNames||this.undoUntil))return;
     // Busy tasks explicitly wake us from finally, not a polling loop.
     if(this.ahnetRunning||this.sceneWriteBusy||this.liveProbeBusy||this.serviceMode!=='recall'||this.muteCommandTokens.size)return;
     let cooldown:number;try{cooldown=protectionDelay(this.config.host)}catch(e){this.ahnetLocked=true;this.invalidateDerivedState();this.pendingFields.clear();this.pendingFull=false;this.pendingNames=false;this.publishSyncLabel('AH-NET PAUSED');this.log('warn','DEV185 protection: '+String(e));return}
@@ -2678,7 +2742,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     this.sceneRefreshTimer=setTimeout(()=>{this.sceneRefreshTimer=undefined;if(!this.canScheduleReads())return;if(this.ahnetRunning||this.muteCommandTokens.size||this.serviceMode!=='recall'||this.sceneWriteBusy||this.liveProbeBusy)return;
       if(this.pendingFull){this.pendingFull=false;this.readNotBefore=0;this.pendingFields.clear();this.pendingResyncChannels.clear();void this.readExperimentalSnapshot();}
       else if(this.pendingFields.size){const plan=[...this.pendingFields.values()];this.pendingFields.clear();void this.readExperimentalSnapshot([],plan);}
-      else if(this.pendingNames){this.pendingNames=false;void this.runNameRefresh()}
+      else if(this.pendingNames&&!this.undoUntil){this.pendingNames=false;void this.runNameRefresh()}
     },Math.max(5,delay+5));this.sceneRefreshTimer.unref?.();
   }
 
@@ -2813,22 +2877,24 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     const valid=()=>!this.stopping&&this.cacheEpoch===epoch&&this.snapshotGeneration===generation&&this.socket===socket&&this.config===config&&this.isMixerOnline();
     const fast=createFastSync(config.host,m=>this.log(m.includes('UNCALIBRATED')?'warn':'debug',m));this.activeFastSync=fast;
     this.activeFields=new Map(plan.map(f=>[fieldKey(f),Infinity]));
+    const previousSyncLabel=this.syncLabel;
     this.publishSyncLabel('SYNC 0%');this.log('info',`DEV185 READ START ${full?'full':'targeted'} fields=${plan.length}; read only`);
     try{
       const includeNames=full&&!!config.autoChannelNames&&(!this.namesReadThisConnection||this.persistentLive());
       if(includeNames)this.publishChannelNames('READING');
       const received=await fast.read(plan,valid,(done,total)=>{if(valid()&&(done===total||done%10===0))this.publishSyncLabel(`SYNC ${Math.min(99,Math.floor(done*100/total))}%`)},(f,value,at)=>{
         if(!valid())return;this.activeFields.set(fieldKey(f),at);this.applyVerifiedField(f,value,at);
-      },includeNames?{objects:channelNamePlan(),complete:values=>{if(!valid())return;this.namesReadThisConnection=true;try{this.publishChannelNames('64/64 READ',channelNameValues(values));this.log(this.namesPublished?'debug':'info','DEV188 CHANNEL NAMES READ OK inputs=48/48 dcas=16/16; combined with mixer sync');this.namesPublished=true}catch(e){this.publishChannelNames('DATA INVALID — cached labels retained');this.log('warn','DEV188 channel name validation: '+String(e))}}}:undefined);
+      },includeNames?{objects:channelNamePlan(),complete:values=>{if(valid())this.acceptChannelNames(values)}}:undefined);
       if(!valid())return;
-      const stats=this.productionStats();this.lastSyncCoverage=`${received.size}/${plan.length}`;
+      const stats=this.productionStats();if(full)this.lastSyncCoverage=`${received.size}/${plan.length}`;
       if(full){this.lastFullSyncAt=Date.now();if(received.size===plan.length){stats.syncFull++;stats.syncMs+=Date.now()-started;this.publishSyncLabel('SYNCED')}else{stats.syncPartial++;this.publishSyncLabel(`PARTIAL ${received.size}/${plan.length}`)}this.queueChannelNames()}
-      else{stats.syncPartial++;this.publishSyncLabel(received.size===plan.length?'TARGETED READ':`PARTIAL ${received.size}/${plan.length}`)}
+      else{stats.syncPartial++;this.publishSyncLabel(this.pendingFull?'SYNC QUEUED':received.size===plan.length?previousSyncLabel:`PARTIAL ${received.size}/${plan.length}`)}
       this.log('info',`DEV185 SYNC COMPLETE ${received.size}/${plan.length} validated responses; elapsedMs=${Date.now()-started}`);this.reportMuteCoverage('DEV185 readback');this.updateFaderKnownCount();if(full)this.warmStoreState();
     }catch(e){if(valid()){this.ahnetFailures++;this.productionStats().syncFailed++;this.ahnetLocked=true;this.invalidateDerivedState();this.publishSyncLabel('AH-NET PAUSED');this.log('warn',`DEV185 AH-Net read failed: ${String(e)}; no automatic retry; MIDI independent`);this.updateFaderKnownCount()}}
     finally{fast.cancel();if(this.activeFastSync===fast)this.activeFastSync=undefined;this.activeFields.clear();this.ahnetRunning=false;this.wakeReadScheduler()}
   }
   private invalidateDerivedState():void {
+    this.publishChannelNames(this.verifiedCatalog?'CACHED — AH-NET PAUSED':'AH-NET PAUSED — no verified names');
     for(const ch of this.initializedFaders.keys()){this.syncedDb.delete(ch);this.relativeTargets.delete(ch);this.setVariableValues({[`input_${ch}_live_db`]:'unknown',[`input_${ch}_midi_known`]:'unknown',[`input_${ch}_sync_status`]:'AH-Net paused; position unknown'})}
     for(const ch of this.commandedFaders.keys()){this.faderPositions.delete(ch);this.relativeTargets.delete(ch);this.syncedDb.delete(ch);this.setVariableValues({[`input_${ch}_live_db`]:'unknown',[`input_${ch}_midi_known`]:'unknown',[`input_${ch}_sync_status`]:'AH-Net paused; unconfirmed command'})}
     this.stopAllFaderHolds();this.commandedFaders.clear();this.pendingWriteAt.clear();this.unverifiedTargets.clear();this.stripPending().clear();this.muteWriteAt.clear()
@@ -2886,7 +2952,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
     }
 
     // Keep custom labels in definitions and already installed smart buttons.
-    this.startDynamicLabels()
+    this.publishServiceLabels()
     this.updateActions()
     this.updateFeedbacks()
     this.updatePresets()
@@ -2922,7 +2988,6 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
   }
 
   async destroy(): Promise<void> {
-    this.stopDynamicLabels()
     this.clearUndoArm();this.clearUndoResult()
     this.clearSelectionIdle();this.clearFadeResult();this.clearProactiveFaderTimer();this.clearStoreTimer()
     this.finishStoreWatch('module shutdown')

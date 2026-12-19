@@ -2,7 +2,7 @@
 
 A community-developed control module for the Allen & Heath GLD-80 digital mixing console. Control scenes, faders, mutes and DCAs from Companion and Stream Deck, with an optional configurable scene-slot workflow and live feedback.
 
-**Status:** public preview (0.1.194). Developed and tested with a GLD-80 on firmware 1.63 and Companion 5.1.4. Other GLD models, firmware and host/runtime combinations have not been validated. This is not an official Allen & Heath product. The AH-Net implementation is based on observed protocol behavior, not an officially supported public API.
+**Status:** public preview (0.1.198). Developed and tested with a GLD-80 on firmware 1.63 and Companion 5.1.4. Other GLD models, firmware and host/runtime combinations have not been validated. This is not an official Allen & Heath product. The AH-Net implementation is based on observed protocol behavior, not an officially supported public API.
 
 ## Features
 
@@ -40,6 +40,16 @@ The same ten smart scene buttons recall scenes in normal operation and become se
 - The protocol is not fully documented. Extended reliability and cross-firmware compatibility are not established. A network connection or successful simulated test does not guarantee console stability. Avoid other direct AH-Net clients during initial validation. If the console becomes unstable, disable this module and operate the physical console.
 - A 35-second new-session guard applies after shutdown or failure, not between normal operations. Serious faults may require explicit recovery after inspecting the console. Never automatically repeat an unverified write or delete recovery records.
 
+## Dynamic scene labels and reconnection
+
+In a placed Smart Scene Slot button, open Feedbacks → **Operation progress — direct text and bar** → **Dynamic label (optional, recall mode)**. Enter a Companion variable (for example `$(connection:variable)`) or literal text. Companion resolves and tracks the variable; the module does not call Companion’s HTTP API. Blank or unavailable values fall back to the static connection label. During Copy, Store and Crossfade, the configured static slot name is used. Scene assignments never depend on a label. The upgrade script migrates old connection-level templates into existing smart button feedbacks when the slot is a literal selection; newly placed presets can inherit legacy saved templates. If a custom/expression-based button was not migrated, paste its old template manually. The `service_*_label` variables now report static labels; use the original source variable directly for a live title.
+
+When a mixer is powered off, MIDI connection attempts continue with 5/10/20/40/60-second backoff, capped at 60 seconds. A first idle established-session loss schedules a 35-second retry. An established AH-Net session closed by an idle peer FIN can recover automatically after MIDI has been stable for at least 60 seconds, followed by a fresh 35-second session guard. Only one classified idle recovery is allowed within five minutes; a repeated loss, heartbeat/protocol fault or interruption during an operation retains the circuit breaker. Unclassified latches saved by earlier versions still require explicit recovery. Status messages distinguish retrying from reconnect disabled and explain recovery. Inspect any pending writes before re-enabling the connection; restarting does not clear scene-write protection.
+
+### Verified input catalog
+
+The variable `gld_channel_catalog` exposes JSON with schema 1, mixer host, capture timestamp (Unix seconds) and 48 input channel numbers/names after a successful validated read. Before the first successful read it reports schema 0 / not_ready. The last verified same-host snapshot is retained across recall, refresh and temporary loss within the running module instance. Check `gld_channel_names_status` and the capture timestamp to distinguish a fresh read from cached metadata. A host change clears the cache; this variable contains names, not Dante patch assignments, and never authorizes mixer commands. An invalid DCA response does not discard successfully validated input names.
+
 ## Building locally
 
 Prerequisites: Git, Node.js 26.5 or newer within the Node 26 series, and Yarn 4 (see the `packageManager` field). From the repository root:
@@ -55,7 +65,7 @@ yarn package
 
 Commit the generated `yarn.lock` after a successful install; subsequent installs should use `yarn install --immutable`. `yarn package` invokes Bitfocus's packaging tool. Do not bypass license or manifest validation. See the [Bitfocus developer documentation](https://companion.free/for-developers/module-development/module-setup/) for local module and release instructions.
 
-The public tests use loopback-only simulated peers and temporary local files. Run on Linux if your OS does not bind secondary 127.0.0.x loopback addresses. They do not connect to a physical mixer. Raw console captures and private scene fixtures are intentionally excluded. See [validation notes](docs/VALIDATION.md) for scope and remaining checks.
+The public tests use loopback-only simulated peers and temporary local files. They do not connect to a physical mixer. Raw console captures and private scene fixtures are intentionally excluded. See [validation notes](docs/VALIDATION.md) for scope and remaining checks.
 
 ## Data and reporting issues
 

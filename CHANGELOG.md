@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.198 — Public review and reliability update
+
+- Safely recover a classified idle AH-Net peer closure after stable MIDI and the full session guard; preserve hard latches and pending-write protection.
+- Keep the read scheduler armed across busy operations; identify queued or disabled synchronization and retain the last full-sync coverage.
+- Retain validated same-host input names through recall and reconnect; publish a neutral verified channel catalog with capture time. An invalid DCA name cannot discard verified inputs.
+- Extend synthetic regressions to simulated power cycles, durable recovery gates, recalls, name retention and interrupted uploads.
+- Incorporates all Bitfocus review changes below; keeps public defaults neutral and experimental crossfade options opt-in.
+
+## 0.1.195 — Bitfocus review revisions
+
+- Retry unsuccessful MIDI connections indefinitely with capped 60-second backoff. Preserve established-session circuit breakers and write protection.
+- Explain scheduled retries, stopped reconnects and recovery steps in Companion connection status.
+- Remove local Companion HTTP API polling. Smart scene feedback uses native variable-enabled text input; migrate existing literal-slot feedbacks using a Companion upgrade script. Static labels remain stable during scene edits.
+
 ## 0.1.194 — Public preview
 
 - Includes persistent AH-Net TCP/UDP heartbeat with MIDI controls, live state, names and guarded recovery.

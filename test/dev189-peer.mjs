@@ -21,12 +21,12 @@ export async function createPeer({host='127.0.0.1',port=0,values=new Map(),scene
     if(op===0x0104){const scene=p.readUInt16BE();stats.patchReads++;const image=scenes.get(scene);if(!image)send(patchData(Buffer.alloc(320)));else{const blocks=image.scene.map(b=>Buffer.from(b));if(corruptVerify&&stats.uploads.includes(scene))blocks[0][0]^=1;send(...blocks.map(patchData))}continue}
     if(op===0x0115){const scene=p.readUInt16BE();const image=scenes.get(scene);assert(image);send(patchData(Buffer.concat([word(scene),word(0),word(1240)])),patchData(image.filter));continue}
     if(op===0x0105){target=p.readUInt16BE();upload=[];stats.uploads.push(target);continue}
-    if(op===0x0106){assert(upload);upload.push(Buffer.from(p));if(dropUpload){sock.destroy();return}continue}
+    if(op===0x0106){assert(upload);upload.push(Buffer.from(p));if(dropUpload){if(dropUpload==='fin')sock.end();else sock.destroy();return}continue}
     if(op===0x0114){assert.equal(upload.length,6);send(patchData(Buffer.alloc(0)));continue}
     if(op===0x0116){if(!filterHeader){assert.equal(p.length,6);assert.equal(p.readUInt16BE(0),target);assert.equal(p.readUInt16BE(4),1240);filterHeader=true}else{assert.equal(p.length,1240);scenes.set(target,{scene:upload,filter:Buffer.from(p)});upload=undefined;filterHeader=false;send(patchData(Buffer.alloc(0)))}continue}
     throw Error('unsupported opcode '+op.toString(16));
    }}catch(e){stats.errors.push(String(e));sock.destroy()}})
  });await new Promise(r=>server.listen(port,host,r));
- return {stats,host,port:server.address().port,values,scenes,emit(name,p,value){values.get(name).set(p,Buffer.from(value));const id=[...peerIds].find(([_,n])=>n===name)?.[0];if(id&&peerSubs.has(name+':'+p)&&active&&!active.destroyed)active.write(frame(id,id,p,value));},heartbeatEnabled(v){replyHeart=v},breakUpload(){dropUpload=true},mismatch(){corruptVerify=true},malformed(){active?.write(Buffer.from('f00002000000000000000000','hex'))},async close(){active?.destroy();await Promise.all([new Promise(r=>server.close(r)),new Promise(r=>udp.close(r))]);assert.deepEqual(stats.errors,[])}};
+ return {stats,host,port:server.address().port,values,scenes,emit(name,p,value){values.get(name).set(p,Buffer.from(value));const id=[...peerIds].find(([_,n])=>n===name)?.[0];if(id&&peerSubs.has(name+':'+p)&&active&&!active.destroyed)active.write(frame(id,id,p,value));},idleFin(){active?.end()},heartbeatEnabled(v){replyHeart=v},breakUpload(){dropUpload=true},finUpload(){dropUpload='fin'},mismatch(){corruptVerify=true},malformed(){active?.write(Buffer.from('f00002000000000000000000','hex'))},async close(){active?.destroy();await Promise.all([new Promise(r=>server.close(r)),new Promise(r=>udp.close(r))]);assert.deepEqual(stats.errors,[])}};
 }
 export const delay=sleep;
