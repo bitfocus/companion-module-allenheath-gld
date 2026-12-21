@@ -1,6 +1,6 @@
+import type { MixerSession } from './protected-read.js'
 import { validateImage, sceneFingerprint, type SceneImage } from './scene-backup.js'
 import { readProtectedScene, protectedTransfer, type BackupObserver } from './protected-scene-write.js'
-import { type Limits, PRODUCTION_LIMITS } from './protected-read.js'
 
 // Physical A/B capture (firmware 1.63) verifies the field location
 // and the original five raw values. Whole seconds and fractional hundredths
@@ -43,14 +43,13 @@ export function fadeImage(original: SceneImage, raw: number): SceneImage {
 // Preflight every selected scene before the first write. Each protected transfer
 // re-reads its destination and checks the complete preflight fingerprint.
 export async function protectedFadeBatch(
-	host: string,
+	host: MixerSession,
 	targets: readonly number[],
 	raw: number,
 	log: (m: string) => void,
 	valid: () => boolean,
 	beforeWrite?: BackupObserver,
 	onVerified?: (d: number, wrote: boolean) => void,
-	limits: Limits = PRODUCTION_LIMITS,
 ): Promise<void> {
 	if (
 		!allowedFade(raw) ||
@@ -62,7 +61,7 @@ export async function protectedFadeBatch(
 	const plans: { destination: number; original: SceneImage; next: SceneImage }[] = []
 	for (const destination of targets) {
 		if (!valid()) throw new Error('NO WRITE SENT: fade invalidated')
-		const original = await readProtectedScene(host, destination, log, valid, limits)
+		const original = await readProtectedScene(host, destination, valid)
 		if (!original) throw new Error(`NO WRITE SENT: Scene ${destination} is blank`)
 		plans.push({ destination, original, next: fadeImage(original, raw) })
 	}
@@ -77,7 +76,6 @@ export async function protectedFadeBatch(
 			() => {},
 			beforeWrite,
 			sceneFingerprint(original),
-			limits,
 		)
 		onVerified?.(destination, wrote)
 	}

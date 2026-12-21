@@ -120,7 +120,7 @@ try {
 	const catalog = vars.gld_channel_catalog
 	gl.heartbeatEnabled(false)
 	await until(() => x.ahnetLocked, 9000)
-	assert(protectedState(host).fault)
+	assert(protectedState(x.session(host)).fault)
 	assert.equal(x.getSyncLabel(), 'AH-NET PAUSED')
 	x.recallScene(60)
 	await delay(200)

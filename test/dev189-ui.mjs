@@ -118,10 +118,10 @@ try {
 		blankStoreTemplate: 61,
 	})
 	await waitUntil(() => logs.some((l) => l.includes('SYNC COMPLETE')))
-	assert.equal(Object.keys(defs).length, 52)
+	assert.equal(Object.keys(defs).length, 28)
 	assert.equal(x.config.protectedReadback, true)
 	assert.equal(x.config.enableServicePartialStore, true)
-	assert(persistentHealthy('127.0.0.1'))
+	assert(persistentHealthy(x.session('127.0.0.1')))
 	assert.equal(gl.stats.connections, 1)
 	assert.equal(vars.gld_mutes_known, '66')
 	assert.equal(midiTx, 0)
@@ -216,9 +216,9 @@ try {
 			(Date.now() - start) +
 			'ms, zero new subscriptions; live state',
 	)
-	assert(!protectedState('127.0.0.1').fault)
-	assert(!pendingSceneWrite('127.0.0.1'))
-	console.log('PASS 52 action IDs, no recovery fault, one TCP connection, no duplicate subscriptions')
+	assert(!protectedState(x.session('127.0.0.1')).fault)
+	assert(!pendingSceneWrite(x.session('127.0.0.1')))
+	console.log('PASS 28 public actions, no recovery fault, one TCP connection, no duplicate subscriptions')
 } finally {
 	await x.destroy()
 	peer?.destroy()

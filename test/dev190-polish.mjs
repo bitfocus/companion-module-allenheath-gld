@@ -96,7 +96,7 @@ x.isMixerOnline = () => false
 assert.equal(x.getMixerHealth().title, 'GLD OFFLINE')
 x.isMixerOnline = () => true
 console.log('PASS optional health key distinguishes ready, degraded and offline')
-assert.equal(Object.keys(actions).length, 52)
+assert.equal(Object.keys(actions).length, 28)
 assert('gld_recall_sync_label' in variables)
 assert.equal(presets.service_smart_song1.feedbacks.at(-1).feedbackId, 'operation_progress')
 assert.equal(presets.service_smart_song1.steps[0].down[0].actionId, 'serviceContextPress')
@@ -122,13 +122,15 @@ assert.equal(
 	false,
 )
 assert(sections.find((s) => s.id === 'utilities').definitions[0].presets.every((id) => !id.includes('dev')))
-assert('dev134_audit' in presets)
-assert('dev126_full_snapshot' in presets)
-assert.match(actions.storeScene.name, /Archived \(disabled\)/)
-assert.match(actions.storeScene.description, /no mixer traffic/)
-await actions.storeScene.callback({ options: {} })
-assert(logs.some(([level, text]) => level === 'warn' && text.includes('archived')))
+
+assert(!('dev134_audit' in presets || 'dev126_full_snapshot' in presets))
+for (const [id, action] of Object.entries(actions)) {
+	assert.doesNotMatch(id + ' ' + action.name, /diagnostic|archived|audit|59|ZZ ·|storeScene|restoreSceneBackup/i)
+}
+for (const preset of Object.values(presets))
+	for (const step of preset.steps ?? [])
+		for (const action of [...(step.down ?? []), ...(step.up ?? [])]) assert(action.actionId in actions, action.actionId)
 assert(!logs.some(([, text]) => text.includes('DISPLAY callback')))
 console.log(
-	'PASS 52 action IDs, existing smart preset IDs, archived action no-op, no render logging, legacy config opt-outs retained',
+	'PASS 28 public actions, existing smart preset IDs, no internal actions or dangling presets, no render logging, legacy config opt-outs retained',
 )

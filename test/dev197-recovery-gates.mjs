@@ -7,7 +7,7 @@ import ModuleInstance from '../dist/main.js'
 import { channelNamePlan } from '../dist/channel-names.js'
 import { syncPlan } from '../dist/fast-sync.js'
 import { protectedState, suspendHost, protectionDelay } from '../dist/protected-read.js'
-import { backupDirectory } from '../dist/scene-backup.js'
+
 import { createPeer, delay } from './dev189-peer.mjs'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gld197-gates-'))
 process.env.HOME = home
@@ -38,7 +38,7 @@ const until = async (f, ms = 10000) => {
 	assert(f())
 }
 try {
-	for (const mode of ['midi-first', 'restart', 'pending', 'legacy']) {
+	for (const mode of ['midi-first', 'eligible', 'pending', 'legacy']) {
 		const host = '127.0.0.1'
 		process.env.HOME = fs.mkdtempSync(path.join(home, 'case-'))
 		let gl,
@@ -64,14 +64,9 @@ try {
 		})
 		try {
 			if (mode === 'midi-first') gl = await createPeer({ host, port: 51321, values })
-			else suspendHost(host, 'DEV189 unexpected TCP FIN', mode !== 'legacy')
+			else suspendHost(x.session(host), 'DEV189 unexpected TCP FIN', mode !== 'legacy')
 			if (mode === 'pending') {
-				const dir = backupDirectory(host)
-				fs.mkdirSync(dir, { recursive: true })
-				fs.writeFileSync(
-					path.join(dir, 'pending-write.json'),
-					JSON.stringify({ host, destination: 61, backupId: 'test', expected: 'a'.repeat(64) }),
-				)
+				x.session(host).pending = { destination: 61, backupId: 'test', expected: 'a'.repeat(64) }
 			}
 			await x.init({
 				host,
@@ -90,7 +85,7 @@ try {
 				await until(() => !x.isMixerOnline() && !!x.reconnectTimer)
 				gl.idleFin()
 				await delay(100)
-				assert(!protectedState(host).fault)
+				assert(!protectedState(x.session(host)).fault)
 				console.log('PASS MIDI-first power-off is graceful and schedules ordinary cautious reconnect without any latch')
 			} else {
 				x.autoRecoveryStableMs = 100
@@ -98,21 +93,21 @@ try {
 				await delay(150)
 				x.nextAutoRecoveryCheck = 0
 				await x.maybeAutoRecover()
-				if (mode === 'restart') {
-					assert(!protectedState(host).fault)
-					assert(protectedState(host).lastAutoRecovery)
-					assert(protectionDelay(host) > 34000)
+				if (mode === 'eligible') {
+					assert(!protectedState(x.session(host)).fault)
+					assert(protectedState(x.session(host)).lastAutoRecovery)
+					assert(protectionDelay(x.session(host)) > 34000)
 					assert(!x.ahnetLocked)
 					console.log(
-						'PASS new module instance resumes durable eligible idle shutdown without manual action, full cooldown retained',
+						'PASS same module instance resumes eligible idle shutdown without manual action, full cooldown retained',
 					)
 				} else {
-					assert(protectedState(host).fault)
+					assert(protectedState(x.session(host)).fault)
 					assert(x.ahnetLocked)
 					assert.equal(x.getSyncLabel(), 'AH-NET PAUSED')
 					if (mode === 'pending') {
 						await x.recoverProtection('RECOVER')
-						assert(protectedState(host).fault)
+						assert(protectedState(x.session(host)).fault)
 						console.log('PASS pending scene journal blocks both automatic and explicit generic recovery')
 					} else console.log('PASS unclassified legacy fault requires explicit recovery')
 				}

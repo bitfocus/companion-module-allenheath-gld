@@ -62,7 +62,7 @@ try {
 	})
 	await sleep(100)
 	assert(peer)
-	assert.equal(Object.keys(defs).length, 52)
+	assert.equal(Object.keys(defs).length, 28)
 	// Freeze the clock only in state tests. A deliberately busy scheduler prevents network reads; real network path tested separately.
 	Date.now = () => clock
 	x.ahnetRunning = true

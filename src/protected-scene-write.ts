@@ -1,85 +1,41 @@
-import { mkdirSync, writeFileSync, readFileSync, unlinkSync, openSync, closeSync, fsyncSync } from 'node:fs'
-import { join } from 'node:path'
+import type { MixerSession } from './protected-read.js'
 import {
-	backupDirectory,
 	saveSceneBackup,
 	sceneFingerprint,
 	validateImage,
 	type SceneImage,
 	type BeforeSceneWrite,
 } from './scene-backup.js'
-import {
-	protectedSceneReader,
-	protectedSceneWriter,
-	suspendHost,
-	PRODUCTION_LIMITS,
-	type Limits,
-} from './protected-read.js'
+import { protectedSceneReader, protectedSceneWriter, suspendHost } from './protected-read.js'
 export type BackupObserver = (
 	destination: number,
 	original: SceneImage | null,
 	backupId: string,
 ) => ReturnType<BeforeSceneWrite>
 export type WriteProgress = (stage: 'reading' | 'copying' | 'verifying', percent: number) => void
-const pendingPath = (host: string) => join(backupDirectory(host), 'pending-write.json')
 export function pendingSceneWrite(
-	host: string,
+	host: MixerSession,
 ): { destination: number; backupId: string; expected: string } | undefined {
-	try {
-		const p = JSON.parse(readFileSync(pendingPath(host), 'utf8'))
-		if (
-			p.host !== host ||
-			!Number.isInteger(p.destination) ||
-			p.destination < 1 ||
-			p.destination > 500 ||
-			typeof p.backupId !== 'string' ||
-			typeof p.expected !== 'string'
-		)
-			throw new Error('Invalid pending scene write record')
-		return p
-	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
-		throw e
-	}
+	return host.pending && { ...host.pending }
 }
-export function requireNoPending(host: string): void {
+export function requireNoPending(host: MixerSession): void {
 	if (pendingSceneWrite(host))
-		throw new Error('Unresolved previous scene write; inspect console and recovery record before another write')
+		throw new Error('Unresolved previous scene write; inspect console and Companion log before another write')
 }
-function markPending(host: string, destination: number, backupId: string, expected: string) {
-	const dir = backupDirectory(host)
-	mkdirSync(dir, { recursive: true, mode: 0o700 })
-	const file = pendingPath(host)
-	const data = JSON.stringify({ host, destination, backupId, expected, createdAt: new Date().toISOString() })
-	const fd = openSync(file, 'wx', 0o600)
-	try {
-		writeFileSync(fd, data)
-		if (!process.permission) fsyncSync(fd)
-	} finally {
-		closeSync(fd)
-	}
-	if (!process.permission && process.platform !== 'win32') {
-		const d = openSync(dir, 'r')
-		try {
-			fsyncSync(d)
-		} finally {
-			closeSync(d)
-		}
-	}
-	if (readFileSync(file, 'utf8') !== data) throw new Error('Pending journal readback mismatch')
+function markPending(host: MixerSession, destination: number, backupId: string, expected: string) {
+	requireNoPending(host)
+	host.pending = { destination, backupId, expected }
 }
 const sceneNumber = (n: number) => Number.isInteger(n) && n >= 1 && n <= 500
 const check = (valid: () => boolean) => {
 	if (!valid()) throw new Error('Scene operation invalidated')
 }
 export async function readProtectedScene(
-	host: string,
+	host: MixerSession,
 	scene: number,
-	log: (m: string) => void,
 	valid: () => boolean,
-	limits: Limits = PRODUCTION_LIMITS,
 ): Promise<SceneImage | null> {
-	const link = protectedSceneReader(host, log, limits)
+	const link = protectedSceneReader(host)
 	try {
 		return await link.read(scene, valid)
 	} finally {
@@ -88,7 +44,7 @@ export async function readProtectedScene(
 }
 /** Backup and intent precede every actual write. Null expectedCurrent means confirmed blank. */
 export async function protectedTransfer(
-	host: string,
+	host: MixerSession,
 	destination: number,
 	image: SceneImage,
 	log: (m: string) => void,
@@ -96,7 +52,6 @@ export async function protectedTransfer(
 	progress: WriteProgress = () => {},
 	beforeWrite?: BackupObserver,
 	expectedCurrent?: string | null,
-	limits: Limits = PRODUCTION_LIMITS,
 ): Promise<boolean> {
 	let intent = false,
 		noChange = false
@@ -108,7 +63,7 @@ export async function protectedTransfer(
 		check(valid)
 		requireNoPending(host)
 		const expected = sceneFingerprint(image)
-		const writer = protectedSceneWriter(host, log, limits)
+		const writer = protectedSceneWriter(host)
 		try {
 			await writer.write(destination, valid, (original) => {
 				check(valid)
@@ -139,12 +94,12 @@ export async function protectedTransfer(
 			return false
 		}
 		progress('verifying', 75)
-		const actual = await readProtectedScene(host, destination, log, valid, limits)
+		const actual = await readProtectedScene(host, destination, valid)
 		check(valid)
 		if (!actual || sceneFingerprint(actual) !== expected)
 			throw new Error('Independent scene metadata, content or filter fingerprint mismatch')
 		if (typeof completion.finalize === 'function') completion.finalize(actual)
-		unlinkSync(pendingPath(host))
+		host.pending = undefined
 		log(`DEV188 WRITE VERIFIED scene=${destination} fingerprint=${expected} backup=${backupId}; no recall`)
 		progress('verifying', 100)
 		return true
@@ -163,7 +118,7 @@ export async function protectedTransfer(
 			}
 		}
 		throw new Error(
-			`${uncertain ? 'WRITE MAY HAVE OCCURRED — inspect pending record' : 'NO WRITE SENT'}: ${String(e)}`,
+			`${uncertain ? 'WRITE MAY HAVE OCCURRED — inspect the destination on the mixer' : 'NO WRITE SENT'}: ${String(e)}`,
 			{ cause: e },
 		)
 	}
@@ -175,7 +130,7 @@ export function copyImage(image: SceneImage, destination: number): SceneImage {
 	return { scene: [metadata, ...image.scene.slice(1)], filter: image.filter }
 }
 export async function protectedCopyBatch(
-	host: string,
+	host: MixerSession,
 	source: number,
 	targets: readonly number[],
 	log: (m: string) => void,
@@ -183,7 +138,6 @@ export async function protectedCopyBatch(
 	valid: () => boolean,
 	beforeWrite?: BackupObserver,
 	onVerified?: (d: number, wrote: boolean) => void,
-	limits: Limits = PRODUCTION_LIMITS,
 ): Promise<boolean> {
 	let image: SceneImage | null
 	try {
@@ -197,7 +151,7 @@ export async function protectedCopyBatch(
 		check(valid)
 		requireNoPending(host)
 		progress(targets[0], 'reading', 0)
-		image = await readProtectedScene(host, source, log, valid, limits)
+		image = await readProtectedScene(host, source, valid)
 		if (!image) throw new Error('Source is blank')
 		check(valid)
 	} catch (e) {
@@ -216,21 +170,19 @@ export async function protectedCopyBatch(
 			(stage, p) => progress(destination, stage, p),
 			beforeWrite,
 			undefined,
-			limits,
 		)
 		onVerified?.(destination, wrote)
 	}
 	return true
 }
 export async function protectedCopy(
-	host: string,
+	host: MixerSession,
 	source: number,
 	destination: number,
 	log: (m: string) => void,
 	progress: WriteProgress,
 	valid: () => boolean,
 	beforeWrite?: BackupObserver,
-	limits: Limits = PRODUCTION_LIMITS,
 ): Promise<boolean> {
 	return protectedCopyBatch(
 		host,
@@ -241,19 +193,17 @@ export async function protectedCopy(
 		valid,
 		beforeWrite,
 		undefined,
-		limits,
 	)
 }
 export async function protectedUndo(
-	host: string,
+	host: MixerSession,
 	destination: number,
 	image: SceneImage,
 	expectedCurrent: string,
 	log: (m: string) => void,
 	valid: () => boolean,
 	progress: WriteProgress = () => {},
-	limits: Limits = PRODUCTION_LIMITS,
 ): Promise<boolean> {
 	if (!/^[a-f0-9]{64}$/.test(expectedCurrent)) throw new Error('NO WRITE SENT: invalid Undo fingerprint')
-	return protectedTransfer(host, destination, image, log, valid, progress, undefined, expectedCurrent, limits)
+	return protectedTransfer(host, destination, image, log, valid, progress, undefined, expectedCurrent)
 }

@@ -1,4 +1,5 @@
-import { protectedReader, PRODUCTION_LIMITS, STORE_LIMITS, type Limits } from './protected-read.js'
+import type { MixerSession } from './protected-read.js'
+import { protectedReader } from './protected-read.js'
 import {
 	auditFullSnapshot,
 	storeSnapshotObjects,
@@ -28,31 +29,23 @@ const check = (valid: () => boolean) => {
 /** Prior DEV180 partial Store mapping, now using only the guarded transport.
  * Preflight every target and capture mapped live state once, before any write. */
 export async function protectedStore(
-	host: string,
+	host: MixerSession,
 	targets: readonly number[],
 	blankTemplate: number,
 	valid: () => boolean,
 	log: (m: string) => void,
 	cb: StoreCallbacks,
 	beforeWrite?: BackupObserver,
-	explicitTemplate?: number,
-	limits: Limits = PRODUCTION_LIMITS,
-	bulkLimits: Limits = STORE_LIMITS,
 ): Promise<void> {
 	const number = (n: number) => Number.isInteger(n) && n >= 1 && n <= 500
-	if (
-		!targets.length ||
-		new Set(targets).size !== targets.length ||
-		targets.some((d) => !number(d)) ||
-		(explicitTemplate !== undefined && !number(explicitTemplate))
-	)
+	if (!targets.length || new Set(targets).size !== targets.length || targets.some((d) => !number(d)))
 		throw new Error('NO WRITE SENT: invalid Store selection')
 	check(valid)
 	requireNoPending(host)
 	const images = new Map<number, SceneImage | null>()
 	const read = async (d: number) => {
 		check(valid)
-		if (!images.has(d)) images.set(d, await readProtectedScene(host, d, log, valid, limits))
+		if (!images.has(d)) images.set(d, await readProtectedScene(host, d, valid))
 		check(valid)
 		return images.get(d)!
 	}
@@ -60,8 +53,8 @@ export async function protectedStore(
 	for (const d of targets) {
 		cb.active(d)
 		const original = await read(d)
-		let template = explicitTemplate !== undefined ? await read(explicitTemplate) : original
-		if (!template && !original && explicitTemplate === undefined) {
+		let template = original
+		if (!template && !original) {
 			if (!number(blankTemplate) || targets.includes(blankTemplate))
 				throw new Error(
 					`NO WRITE SENT: Scene ${d} is blank; configure a populated Blank Store template outside the targets`,
@@ -79,9 +72,9 @@ export async function protectedStore(
 	const objects = storeSnapshotObjects()
 	const total = objects.reduce((n, o) => n + o.fields.length, 0)
 	log(
-		`DEV188 STORE CAPTURE ${objects.length} objects, ${total} mapped parameters; keep mixer unchanged; persistent subscription image (or bounded offline test transport)`,
+		`DEV188 STORE CAPTURE ${objects.length} objects, ${total} mapped parameters; keep mixer unchanged; persistent subscription image`,
 	)
-	const reader = protectedReader(host, log, bulkLimits, true)
+	const reader = protectedReader(host)
 	let values: Map<string, Map<number, Buffer>>
 	try {
 		values = (await reader.readMany(objects, valid, cb.progress)).values
@@ -92,7 +85,7 @@ export async function protectedStore(
 	await confirmStoreInputLevels(
 		values,
 		async (fields) => {
-			const fresh = protectedReader(host, log, bulkLimits, true, true)
+			const fresh = protectedReader(host, true)
 			try {
 				return (await fresh.readMany([{ name: 'Input Mixer', fields }], valid, () => {})).values.get('Input Mixer')!
 			} finally {
@@ -136,7 +129,6 @@ export async function protectedStore(
 			},
 			beforeWrite,
 			expectedCurrent,
-			limits,
 		)
 		cb.verified(scene, wrote)
 	}

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.200 — Public review update
+
+- Remove filesystem permissions, local locks, state files, packet logs, disk backups and pending-write files. Use Companion logs and per-host state inside each module instance.
+- Keep one bounded Undo batch in memory. Stop on uncertain uploads and require independent readback. Restarting clears this state. Inspect interrupted edits on the console before restarting.
+- Remove internal actions, archived controls, two audit presets, the experimental standalone template writer and the file-based restore action. The 28 public actions include Smart Scene controls, protected partial Store, Copy, Crossfade and Undo.
+- Test per-instance isolation and a simulated copy with file writes denied. Update operator guidance.
+
+## 0.1.199
+
+- Correct lint and TypeScript return annotations for the public preview.
+
 ## 0.1.198 — Public review and reliability update
 
 - Safely recover a classified idle AH-Net peer closure after stable MIDI and the full session guard; preserve hard latches and pending-write protection.

@@ -88,18 +88,18 @@ try {
 	assert.equal(x.autoRecoveryStableMs, 60000)
 	assert.equal(gl.stats.connections, 1)
 	gl.idleFin()
-	await until(() => x.ahnetLocked && recoverableIdleFault(protectedState(host)))
+	await until(() => x.ahnetLocked && recoverableIdleFault(protectedState(x.session(host))))
 	assert.equal(x.getSyncLabel(), 'RECOVERY WAIT')
 	assert.equal(vars.gld_channel_catalog, firstCatalog)
 	// With MIDI remaining online, production 60s gate must still block the automatic attempt.
 	await x.maybeAutoRecover()
-	assert(protectedState(host).fault)
+	assert(protectedState(x.session(host)).fault)
 	assert.equal(gl.stats.connections, 1)
 	socket.end()
 	await until(() => !x.isMixerOnline() && !!x.reconnectTimer)
-	assert(recoverableIdleFault(protectedState(host)))
+	assert(recoverableIdleFault(protectedState(x.session(host))))
 	console.log(
-		'PASS AH-Net FIN then MIDI FIN: durable idle recovery classification, no write, retained catalog, MIDI-only reconnect scheduled',
+		'PASS AH-Net FIN then MIDI FIN: session idle recovery classification, no write, retained catalog, MIDI-only reconnect scheduled',
 	)
 	await gl.close()
 	gl = undefined
@@ -109,7 +109,7 @@ try {
 	await x.connect()
 	await until(() => !!x.reconnectTimer)
 	assert(!x.isMixerOnline())
-	assert(recoverableIdleFault(protectedState(host)))
+	assert(recoverableIdleFault(protectedState(x.session(host))))
 	// Reopen the simulated mixer. MIDI's normal 5s initial retry must find it.
 	gl = await createPeer({ host, port: 51321, values })
 	midi = await openMidi(port)
@@ -117,21 +117,21 @@ try {
 	assert.equal(gl.stats.connections, 0)
 	assert.equal(x.getSyncLabel(), 'RECOVERY WAIT')
 	await x.maybeAutoRecover()
-	assert(protectedState(host).fault)
+	assert(protectedState(x.session(host)).fault)
 	assert.equal(gl.stats.connections, 0)
 	// Speed the stable-MIDI age gate only after proving actual 60s configured and no early read.
 	x.autoRecoveryStableMs = 200
 	x.production.connectedAt = Date.now() - 16000
 	x.nextAutoRecoveryCheck = 0
 	await x.maybeAutoRecover()
-	await until(() => !protectedState(host).fault)
-	const lastAuto = protectedState(host).lastAutoRecovery
+	await until(() => !protectedState(x.session(host)).fault)
+	const lastAuto = protectedState(x.session(host)).lastAutoRecovery
 	assert(lastAuto > 0)
-	assert(protectionDelay(host) > 34000)
+	assert(protectionDelay(x.session(host)) > 34000)
 	assert.equal(gl.stats.connections, 0)
 	assert.equal(vars.gld_channel_catalog, firstCatalog)
 	console.log(
-		'PASS board-off MIDI refusals, automatic board-on recovery, durable retry budget and real 35s cooldown before AH-Net',
+		'PASS board-off MIDI refusals, automatic board-on recovery, session retry budget and real 35s cooldown before AH-Net',
 	)
 	await until(() => x.getSyncLabel() === 'SYNCED', 44000)
 	assert.equal(gl.stats.connections, 1)
@@ -140,29 +140,29 @@ try {
 	assert.equal(midiTx, 0)
 	assert.equal(JSON.parse(vars.gld_channel_catalog).channels.length, 48)
 	assert(writeHistory.filter((v) => JSON.parse(v).schema === 1).length > 0)
-	assert.equal(protectedState(host).lastAutoRecovery, lastAuto)
+	assert.equal(protectedState(x.session(host)).lastAutoRecovery, lastAuto)
 	console.log(
 		'PASS automatic fresh verified readback of all 196 fields, same configuration, 48-input catalog, no MIDI commands or scene uploads',
 	)
-	// Repeat fault within 5m remains a hard stop, including after reloading the durable state.
+	// Repeat fault within 5m remains a hard stop, including after reloading the session state.
 	gl.idleFin()
-	await until(() => x.ahnetLocked && !!protectedState(host).fault)
-	assert(!recoverableIdleFault(protectedState(host)))
+	await until(() => x.ahnetLocked && !!protectedState(x.session(host)).fault)
+	assert(!recoverableIdleFault(protectedState(x.session(host))))
 	assert.equal(x.getSyncLabel(), 'AH-NET PAUSED')
-	assert.equal(protectedState(host).lastAutoRecovery, lastAuto)
+	assert.equal(protectedState(x.session(host)).lastAutoRecovery, lastAuto)
 	x.nextAutoRecoveryCheck = 0
 	await x.maybeAutoRecover()
-	assert(protectedState(host).fault)
+	assert(protectedState(x.session(host)).fault)
 	assert.equal(gl.stats.connections, 1)
-	console.log('PASS second idle FIN within repeat window requires manual recovery and preserves durable limit')
+	console.log('PASS second idle FIN within repeat window requires manual recovery and preserves session limit')
 	// Legacy latch (no idle classification) and hard protocol/scene faults do not qualify.
 	for (const [h, r] of [
 		['127.0.0.8', 'DEV189 unexpected TCP FIN'],
 		['127.0.0.9', 'DEV189 unexpected AH-Net frame'],
 		['127.0.0.10', 'DEV188 scene 61 write not independently verified'],
 	]) {
-		suspendHost(h, r)
-		assert(!recoverableIdleFault(protectedState(h)))
+		suspendHost(x.session(h), r)
+		assert(!recoverableIdleFault(protectedState(x.session(h))))
 	}
 	console.log('PASS legacy unclassified FIN, malformed frames and unverified writes remain manual')
 } finally {

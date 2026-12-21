@@ -421,20 +421,6 @@ export function UpdatePresets(self: ModuleInstance): void {
 				style: { bgcolor: 0x96333b, color: WHITE, text: `${preset.style.text}\nOFFLINE` },
 			})
 	}
-	presets.dev134_audit = {
-		type: 'simple',
-		name: 'Verify live state against saved scene (read only)',
-		style: { text: 'VERIFY\nLIVE', size: 'auto', color: WHITE, bgcolor: SYNC, show_topbar: false },
-		steps: [{ down: [{ actionId: 'auditSelectedScene', options: { scene: 59 } }], up: [] }],
-		feedbacks: [],
-	}
-	presets.dev126_full_snapshot = {
-		type: 'simple',
-		name: 'Full mapped-state audit (read only)',
-		style: { text: 'FULL\nAUDIT', size: 'auto', color: WHITE, bgcolor: SYNC, show_topbar: false },
-		steps: [{ down: [{ actionId: 'diagnosticFullSnapshot', options: { baselineScene: 58, oracleScene: 0 } }], up: [] }],
-		feedbacks: [],
-	}
 	sections.push({
 		id: 'utilities',
 		name: 'Utilities',

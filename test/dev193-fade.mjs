@@ -40,14 +40,15 @@ const host = '127.0.0.1',
 	]),
 	peer = await createPeer({ host, port: 51321, scenes: new Map(originals) }),
 	logs = []
+const x = new ModuleInstance({ _isInstanceContext: true, id: 'dev192' })
 const owner = attachPersistent(
-	host,
+	x.session(host),
 	(m) => logs.push(m),
 	(m) => logs.push(m),
 	() => {},
 )
 const socket = {}
-const x = new ModuleInstance({ _isInstanceContext: true, id: 'dev192' })
+
 let a, f, p
 Object.assign(x, {
 	config: normalizeConfig({
@@ -89,7 +90,7 @@ try {
 	await owner.scene(59, () => true)
 	assert(owner.healthy)
 	assert.equal(p.service_fade.steps[0].down[0].actionId, 'serviceFadeButton')
-	assert.equal(Object.keys(a).length, 52)
+	assert.equal(Object.keys(a).length, 28)
 	assert.equal(draw('fade').text, 'SET\nCROSSFADE\nDURATION')
 	assert(draw('fade').imageBuffer)
 	assert.equal(draw('fade').alignment, 'center:bottom')
@@ -211,7 +212,7 @@ try {
 	console.log('PASS custom Cancel and scene invalidation make no writes')
 	await assert.rejects(
 		protectedFadeBatch(
-			host,
+			x.session(host),
 			[59, 62],
 			0x030c,
 			() => {},
@@ -222,7 +223,7 @@ try {
 	assert.deepEqual(peer.stats.uploads, [59, 60, 59, 60, 59, 60, 59, 60])
 	console.log('PASS all-destination preflight refuses blank before any upload')
 	await protectedFadeBatch(
-		host,
+		x.session(host),
 		[59],
 		0,
 		() => {},
@@ -230,7 +231,7 @@ try {
 	)
 	const uploads = peer.stats.uploads.length
 	await protectedFadeBatch(
-		host,
+		x.session(host),
 		[59],
 		0,
 		() => {},
@@ -241,7 +242,7 @@ try {
 	peer.mismatch()
 	await assert.rejects(
 		protectedFadeBatch(
-			host,
+			x.session(host),
 			[61],
 			0x0a14,
 			() => {},
@@ -249,17 +250,20 @@ try {
 		),
 		/WRITE MAY HAVE OCCURRED/,
 	)
-	const pending = pendingSceneWrite(host)
+	const pending = pendingSceneWrite(x.session(host))
 	assert(pending)
-	assert.equal(sceneFingerprint(loadSceneBackup(host, pending.backupId).image), sceneFingerprint(originals.get(61)))
-	assert(protectedState(host).fault)
+	assert.equal(
+		sceneFingerprint(loadSceneBackup(x.session(host), pending.backupId).image),
+		sceneFingerprint(originals.get(61)),
+	)
+	assert(protectedState(x.session(host)).fault)
 	console.log('PASS fade verification mismatch preserves original backup and latches protection')
 } finally {
 	x.clearSelectionIdle()
 	x.clearFadeResult()
 	x.clearUndoArm()
 	x.clearUndoResult()
-	await detachPersistent(host, owner)
+	await detachPersistent(x.session(host), owner)
 	await peer.close()
 	fs.rmSync(home, { recursive: true, force: true })
 }

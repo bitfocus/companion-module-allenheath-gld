@@ -59,40 +59,6 @@ export function compareSceneRecords(
 	return changes
 }
 
-/** DEV117: candidate only; positive finite mapping observed for 0x83DB.
- * Negative finite encoding is a hypothesis, not accepted as verified. */
-export function reconstructCh38Candidate(
-	records: readonly SceneRecord[],
-	raw: number,
-): {
-	before: number[]
-	candidate: number[]
-	content: Buffer<ArrayBufferLike>
-	changes: { name: string; beforeBytes: number; afterBytes: number; changedOffsets: number[] }[]
-	matches: boolean
-} {
-	if (!Number.isInteger(raw) || raw < 0x4a00 || raw > 0x8a00)
-		throw new Error('Unsupported raw fader value; bottom encoding not established')
-	if (records.length !== 767 || serializeSceneRecords(records).length !== 64981)
-		throw new Error('Unverified scene layout')
-	const next = records.map((r) => ({ ...r, body: Buffer.from(r.body) }))
-	const a = next.find((r) => r.name === 'Input Mixer'),
-		b = next.find((r) => r.name === 'AutoMicMixer')
-	if (!a || !b || a.body.length !== 3320 || b.body.length !== 358 || a.offset !== 21888 || b.offset !== 64582)
-		throw new Error('Unverified CH38 record layout')
-	const before = [a.body.readUInt16BE(2609), b.body.readUInt16BE(336)]
-	const candidate = [(raw - 0x8000) & 0xffff, raw]
-	a.body.writeUInt16BE(candidate[0], 2609)
-	b.body.writeUInt16BE(candidate[1], 336)
-	return {
-		before,
-		candidate,
-		content: serializeSceneRecords(next),
-		changes: compareSceneRecords(records, next),
-		matches: before.every((v, i) => v === candidate[i]),
-	}
-}
-
 /** DEV138: two observed AutoMicMixer record sizes. The short format has
  * no space for the verified long-format mirror offsets. Keep its entire
  * body opaque; no attempt to infer its internal layout. */

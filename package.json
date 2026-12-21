@@ -1,6 +1,6 @@
 {
 	"name": "companion-module-allenheath-gld",
-	"version": "0.1.199",
+	"version": "0.1.200",
 	"main": "dist/main.js",
 	"type": "module",
 	"scripts": {

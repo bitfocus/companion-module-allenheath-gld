@@ -127,7 +127,7 @@ export function GetConfigFields(): SomeCompanionConfigField[] {
 		},
 		{
 			type: 'static-text',
-			id: 'dev182Help',
+			id: 'protectionHelp',
 			label: 'Protected connection',
 			width: 12,
 			value:
@@ -267,7 +267,7 @@ export function GetConfigFields(): SomeCompanionConfigField[] {
 			label: 'Scene protection',
 			width: 12,
 			value:
-				'Protected scenes and the Store template can be recalled or copied from, but not overwritten. Invalid lists block writes. Local backups require filesystem access. Undo uses the matching Copy/Store/Crossfade button or dedicated Undo; confirm within 20 seconds in the same session. See HELP for backup recovery.',
+				'Protected scenes and the Store template can be recalled or copied from, but not overwritten. Invalid lists block writes. Back up the Show on your GLD. Undo data is held in memory and lost on restart. Undo uses the matching Copy/Store/Crossfade button or dedicated Undo; confirm within 20 seconds in the same session. See Help for recovery steps.',
 		},
 		{
 			type: 'checkbox',

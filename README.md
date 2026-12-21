@@ -2,7 +2,7 @@
 
 A community-developed control module for the Allen & Heath GLD-80 digital mixing console. Control scenes, faders, mutes and DCAs from Companion and Stream Deck, with an optional configurable scene-slot workflow and live feedback.
 
-**Status:** public preview (0.1.198). Developed and tested with a GLD-80 on firmware 1.63 and Companion 5.1.4. Other GLD models, firmware and host/runtime combinations have not been validated. This is not an official Allen & Heath product. The AH-Net implementation is based on observed protocol behavior, not an officially supported public API.
+**Public preview 0.1.200.** This revision has been tested with a simulated mixer. Earlier development builds were exercised with a GLD-80 on firmware 1.63 and Companion 5.1.4. Other GLD models, firmware and host/runtime combinations have not been validated. This is not an official Allen & Heath product. The AH-Net implementation is based on observed protocol behavior, not an officially supported public API.
 
 ## Features
 
@@ -12,7 +12,7 @@ A community-developed control module for the Allen & Heath GLD-80 digital mixing
 - Saved-scene Copy, including multiple destinations and empty slots.
 - Partial Store Mixer, including multiple destinations and empty slots with a compatible template.
 - Native saved-scene crossfade editing for one or multiple populated scenes; five captured presets plus opt-in additional presets and custom half-second editing.
-- Verified Undo for populated originals, automatic destination backups, protected slots and persistent interrupted-write protection.
+- Verified Undo for populated originals, protected slots and in-memory interrupted-write protection.
 - Persistent AH-Net TCP session, negotiated UDP heartbeat and MIDI TCP control. No per-operation reconnect or cooldown in a healthy session.
 
 ## Setup
@@ -38,13 +38,17 @@ The same ten smart scene buttons recall scenes in normal operation and become se
 - Undo restores verified, unchanged populated destinations within the same session. Undo cannot return a newly populated slot to blank. Multi-destination writes are sequential, not atomic; a failure may leave some completed writes.
 - Green scene feedback is the last scene requested or observed, not independent proof of the actual recalled scene. Synchronization status protects dependent controls; unknown values may block relative adjustments, toggles or Store.
 - The protocol is not fully documented. Extended reliability and cross-firmware compatibility are not established. A network connection or successful simulated test does not guarantee console stability. Avoid other direct AH-Net clients during initial validation. If the console becomes unstable, disable this module and operate the physical console.
-- A 35-second new-session guard applies after shutdown or failure, not between normal operations. Serious faults may require explicit recovery after inspecting the console. Never automatically repeat an unverified write or delete recovery records.
+- Within a running instance, a 35-second guard applies after AH-Net disconnects. Serious faults may require explicit recovery after inspecting the console. Inspect the mixer before attempting recovery.
+
+Use one Companion connection per console. The module keeps the latest edit batch in memory for each host, with one original image per destination and a maximum of ten destinations. Starting another edit replaces Undo history. Reconnecting can invalidate Undo. Restarting the module clears Undo, cooldowns, fault flags and pending-write information. Separate instances do not share safety state.
+
+**After an interrupted write**, stop editing and check every selected scene on the GLD against your saved Show. Check the Companion log for completed destinations. If necessary, restore from a known good Show with outputs isolated. A pending write blocks further scene writes and generic recovery in that instance. Only after inspection, restart the connection and wait for fresh mixer feedback. A restart cannot tell you whether the last upload succeeded. The module never repeats an interrupted upload automatically.
 
 ## Dynamic scene labels and reconnection
 
 In a placed Smart Scene Slot button, open Feedbacks → **Operation progress — direct text and bar** → **Dynamic label (optional, recall mode)**. Enter a Companion variable (for example `$(connection:variable)`) or literal text. Companion resolves and tracks the variable; the module does not call Companion’s HTTP API. Blank or unavailable values fall back to the static connection label. During Copy, Store and Crossfade, the configured static slot name is used. Scene assignments never depend on a label. The upgrade script migrates old connection-level templates into existing smart button feedbacks when the slot is a literal selection; newly placed presets can inherit legacy saved templates. If a custom/expression-based button was not migrated, paste its old template manually. The `service_*_label` variables now report static labels; use the original source variable directly for a live title.
 
-When a mixer is powered off, MIDI connection attempts continue with 5/10/20/40/60-second backoff, capped at 60 seconds. A first idle established-session loss schedules a 35-second retry. An established AH-Net session closed by an idle peer FIN can recover automatically after MIDI has been stable for at least 60 seconds, followed by a fresh 35-second session guard. Only one classified idle recovery is allowed within five minutes; a repeated loss, heartbeat/protocol fault or interruption during an operation retains the circuit breaker. Unclassified latches saved by earlier versions still require explicit recovery. Status messages distinguish retrying from reconnect disabled and explain recovery. Inspect any pending writes before re-enabling the connection; restarting does not clear scene-write protection.
+When a mixer is powered off, MIDI connection attempts continue with 5/10/20/40/60-second backoff, capped at 60 seconds. A first idle established-session loss schedules a 35-second retry. An established AH-Net session closed by an idle peer FIN can recover automatically after MIDI has been stable for at least 60 seconds, followed by a fresh 35-second session guard. Only one classified idle recovery is allowed within five minutes; a repeated loss, heartbeat/protocol fault or interruption during an operation retains the circuit breaker. Status messages distinguish retrying from reconnect disabled and explain recovery.
 
 ### Verified input catalog
 
@@ -56,20 +60,21 @@ Prerequisites: Git, Node.js 26.5 or newer within the Node 26 series, and Yarn 4 
 
 ```sh
 corepack enable
-YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install  # first install creates yarn.lock
+yarn install --immutable
 yarn build
+yarn lint
 yarn test
 yarn check
 yarn package
 ```
 
-Commit the generated `yarn.lock` after a successful install; subsequent installs should use `yarn install --immutable`. `yarn package` invokes Bitfocus's packaging tool. Do not bypass license or manifest validation. See the [Bitfocus developer documentation](https://companion.free/for-developers/module-development/module-setup/) for local module and release instructions.
+`yarn package` invokes Bitfocus's packaging tool. Do not bypass license or manifest validation. See the [Bitfocus developer documentation](https://companion.free/for-developers/module-development/module-setup/) for local module and release instructions.
 
 The public tests use loopback-only simulated peers and temporary local files. They do not connect to a physical mixer. Raw console captures and private scene fixtures are intentionally excluded. See [validation notes](docs/VALIDATION.md) for scope and remaining checks.
 
 ## Data and reporting issues
 
-Scene backups and persistent connection diagnostics are stored locally in the Companion user's home directory (`~/.gld80-scene-backups/` and `~/.gld80-diagnostics/DEV182/`). They may contain show data, channel labels, network addresses or packet payloads. Do not post them publicly without reviewing and redacting. Report issues through GitHub with Companion/module/firmware versions, symptoms and sanitized log excerpts. See [CONTRIBUTING.md](CONTRIBUTING.md).
+This version uses Companion logging only. It does not access older versions’ local files. Review logs for channel names, network details and show data before sharing. Report issues through GitHub with Companion/module/firmware versions, symptoms and sanitized log excerpts. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

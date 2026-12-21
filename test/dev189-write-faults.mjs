@@ -4,7 +4,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createPeer, delay } from './dev189-peer.mjs'
-import { attachPersistent, detachPersistent, protectedState, recoverableIdleFault } from '../dist/protected-read.js'
+import {
+	MixerSession,
+	attachPersistent,
+	detachPersistent,
+	protectedState,
+	recoverableIdleFault,
+} from '../dist/protected-read.js'
 import { protectedCopy, pendingSceneWrite } from '../dist/protected-scene-write.js'
 import { loadSceneBackup, sceneFingerprint } from '../dist/scene-backup.js'
 // Each failure case gets its own process and temporary HOME so the durable
@@ -37,8 +43,9 @@ try {
 		]),
 	})
 	let faults = 0
+	const session = new MixerSession(host)
 	const owner = attachPersistent(
-		host,
+		session,
 		() => {},
 		() => faults++,
 		() => {},
@@ -50,7 +57,7 @@ try {
 		else peer.mismatch()
 		const copy = () =>
 			protectedCopy(
-				host,
+				session,
 				58,
 				190,
 				() => {},
@@ -58,22 +65,24 @@ try {
 				() => true,
 			)
 		await assert.rejects(copy(), /WRITE MAY HAVE OCCURRED/)
-		const journal = pendingSceneWrite(host)
+		const journal = pendingSceneWrite(session)
 		assert(journal)
 		assert.equal(journal.destination, 190)
-		assert.equal(sceneFingerprint(loadSceneBackup(host, journal.backupId).image), sceneFingerprint(original))
-		assert(protectedState(host).fault)
-		assert(!recoverableIdleFault(protectedState(host)))
+		assert.equal(sceneFingerprint(loadSceneBackup(session, journal.backupId).image), sceneFingerprint(original))
+		assert(protectedState(session).fault)
+		assert(!recoverableIdleFault(protectedState(session)))
 		await assert.rejects(copy(), /Unresolved previous/)
 		assert.deepEqual(peer.stats.uploads, [190])
 		assert.equal(peer.stats.connections, 1)
 		await delay(25)
 		assert(!owner.healthy)
 		console.log(
-			'PASS ' + mode + ': pending write persisted, original backup intact, single upload, no reconnect or retry',
+			'PASS ' +
+				mode +
+				': pending write retained in session, original backup intact, single upload, no reconnect or retry',
 		)
 	} finally {
-		await detachPersistent(host, owner)
+		await detachPersistent(session, owner)
 		await peer.close()
 	}
 } finally {

@@ -760,7 +760,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			name: 'Scene Copy — In progress',
 			description: 'True while a copy to this destination is in progress.',
 			defaultStyle: { bgcolor: 0x245e91, color: 0xffffff },
-			options: [{ type: 'number', id: 'destination', label: 'Destination scene', default: 190, min: 1, max: 500 }],
+			options: [{ type: 'number', id: 'destination', label: 'Destination scene', default: 2, min: 1, max: 500 }],
 			callback: (e) =>
 				self.getCopyStatus().status === 'running' && self.getCopyStatus().destination === Number(e.options.destination),
 		},
@@ -769,7 +769,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			name: 'Scene Copy — Verified',
 			description: 'True when destination scene content matched the source in a readback.',
 			defaultStyle: { bgcolor: 0x247449, color: 0xffffff },
-			options: [{ type: 'number', id: 'destination', label: 'Destination scene', default: 190, min: 1, max: 500 }],
+			options: [{ type: 'number', id: 'destination', label: 'Destination scene', default: 2, min: 1, max: 500 }],
 			callback: (e) =>
 				self.getCopyStatus().status === 'verified' &&
 				self.getCopyStatus().destination === Number(e.options.destination),
@@ -780,7 +780,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			description:
 				'True if the latest attempted copy to this destination did not verify. It may require inspecting destination in GLD.',
 			defaultStyle: { bgcolor: 0x8a3033, color: 0xffffff },
-			options: [{ type: 'number', id: 'destination', label: 'Destination scene', default: 190, min: 1, max: 500 }],
+			options: [{ type: 'number', id: 'destination', label: 'Destination scene', default: 2, min: 1, max: 500 }],
 			callback: (e) =>
 				self.getCopyStatus().status === 'failed' && self.getCopyStatus().destination === Number(e.options.destination),
 		},

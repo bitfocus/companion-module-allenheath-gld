@@ -1,4 +1,5 @@
-import { protectedReader, MIXER_LIMITS, type Limits, type ObjectPlan } from './protected-read.js'
+import type { MixerSession } from './protected-read.js'
+import { protectedReader, type ObjectPlan } from './protected-read.js'
 export type SyncKind = 'input' | 'dca' | 'main' | 'sub'
 export type SyncField = {
 	name: string
@@ -56,10 +57,8 @@ export const validSyncValue = (f: SyncField, v: Buffer | undefined): boolean =>
 		? v[0] === 0 || v[0] === 1
 		: v.readUInt16BE() <= 0x26aa || (v.readUInt16BE() >= 0x4a00 && v.readUInt16BE() <= 0x8a00))
 export function createFastSync(
-	host: string,
+	host: MixerSession,
 	log: (s: string) => void,
-	_port?: number,
-	limits?: Limits,
 ): {
 	cancel(): void
 	read(
@@ -73,7 +72,7 @@ export function createFastSync(
 		},
 	): Promise<Map<SyncField, number>>
 } {
-	const session = protectedReader(host, log, limits ?? MIXER_LIMITS)
+	const session = protectedReader(host)
 	let cancelled = false
 	return {
 		cancel() {
